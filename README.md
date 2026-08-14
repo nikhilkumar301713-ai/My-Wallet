@@ -13,8 +13,8 @@
 
 </div>
 
-🔗 **Live Website:** [Add your Render deployment link here]
-📦 **GitHub:** [Add your repository link here]
+🔗 **Live Website:** https://my-wallet-5uah.onrender.com/
+📦 **GitHub:** https://github.com/nikhilkumar301713-ai/My-Wallet
 
 ---
 
