@@ -42,15 +42,19 @@ MyWallet is a full-stack **personal finance management** platform that helps use
 ## 🧱 Tech Stack
 
 **🎨 Frontend**
-- ⚛️ React.js
+- ⚛️ React.js (Vite)
+- 🎨 Tailwind CSS
+- 🗃️ Redux Toolkit (state management)
 - 📊 Recharts (data visualization)
-- 🎨 Responsive, dark-mode-ready UI
+- 🪝 Custom hooks for data fetching
 
 **⚙️ Backend**
 - 🟢 Node.js + Express.js
 - 🍃 MongoDB (data storage)
 - 🔑 JWT-based authentication
-- 🤖 AI integration for financial insights
+- ☁️ Cloudinary (file/image storage)
+- ✉️ Nodemailer (email service)
+- 🤖 Gemini AI integration for financial insights
 
 **☁️ Deployment**
 - 🚀 Render (full-stack deployment)
@@ -62,90 +66,29 @@ MyWallet is a full-stack **personal finance management** platform that helps use
 ```
 mywallet/
 ├── backend/
-│   ├── configs/
-│   │   └── db.js                # MongoDB connection
-│   ├── controllers/
-│   │   ├── authController.js    # Signup, login, JWT handling
-│   │   ├── transactionController.js
-│   │   ├── budgetController.js
-│   │   ├── reportController.js
-│   │   └── aiController.js      # AI-powered financial insights
-│   ├── middlewares/
-│   │   └── isAuth.js            # Route protection
-│   ├── models/
-│   │   ├── userModel.js
-│   │   ├── transactionModel.js
-│   │   └── budgetModel.js
-│   ├── routes/
-│   │   ├── authRoute.js
-│   │   ├── transactionRoute.js
-│   │   ├── budgetRoute.js
-│   │   └── aiRoute.js
-│   ├── index.js                 # App entry point
-│   ├── package.json
-│   └── .gitignore
+│   ├── configs/          # Mail, Cloudinary, DB, Gemini AI, JWT token setup
+│   ├── controllers/      # AI, auth, budget, goal, report, transaction, user logic
+│   ├── middlewares/      # Auth protection, file upload handling
+│   ├── models/           # Budget, category, goal, transaction, user schemas
+│   ├── routes/           # AI, auth, budget, goal, report, transaction, user routes
+│   ├── uploads/          # Uploaded file storage
+│   ├── utils/            # Currency helpers
+│   └── index.js          # App entry point
 │
 ├── frontend/
 │   ├── public/
 │   ├── src/
-│   │   ├── assets/              # Images, icons, media
-│   │   ├── components/          # Reusable UI components (charts, cards, nav, etc.)
-│   │   ├── pages/                # Dashboard, Login, SignUp, Reports, etc.
-│   │   ├── redux/                # State management
-│   │   ├── App.jsx
-│   │   ├── index.css
+│   │   ├── components/   # Layout, charts, cards, navbar, sidebar, modals, etc.
+│   │   ├── customHooks/  # Auth, budgets, categories, goals, transactions
+│   │   ├── pages/        # Dashboard, Reports, Budgets, Goals, AI Insights, Auth, Settings
+│   │   ├── redux/        # Budget, goal, theme, transaction, user slices + store
+│   │   ├── utils/        # Axios instance, currency formatting
+│   │   ├── app.jsx
 │   │   └── main.jsx
-│   ├── index.html
-│   ├── vite.config.js
-│   ├── package.json
-│   └── .gitignore
+│   ├── tailwind.config.js
+│   └── vite.config.js
 │
 └── README.md
-```
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js and npm installed
-- MongoDB instance (local or cloud, e.g. MongoDB Atlas)
-
-### Installation
-
-```bash
-# Clone the repository
-git clone <your-repo-url>
-cd mywallet
-
-# Install backend dependencies
-cd backend
-npm install
-
-# Install frontend dependencies
-cd ../frontend
-npm install
-```
-
-### Environment Variables
-
-Create a `.env` file in the `backend/` directory with values such as:
-
-```
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-```
-
-### Running Locally
-
-```bash
-# Start backend
-cd backend
-npm start
-
-# Start frontend
-cd frontend
-npm run dev
 ```
 
 ---
