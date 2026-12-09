@@ -39,6 +39,26 @@ MyWallet is a full-stack **personal finance management** platform that helps use
 
 ---
 
+## Unusual expense detection
+
+Open **AI Financial Insights → Unusual expenses → Check last 30 days**. Each recent
+expense is compared with the previous 90 days of expenses in the same category
+and currency for the signed-in user. The detector requires five earlier
+transactions and shows the historical median and sample size with each flag.
+It runs on the server without a Gemini call.
+
+The threshold is the historical median plus the greater of 3.5 scaled median
+absolute deviations or 50% of the median. This handles categories with different
+spending levels and gives stable categories a minimum tolerance. Smaller spikes
+can be missed, and sparse categories are skipped.
+
+Run the synthetic benchmark from the repo root with
+`node backend/benchmarks/spendingAnomalies.js`. On 10 hand-labeled examples the
+detector flagged 4 of 5 anomalies with zero false alerts (F1 0.89). On the 8 INR
+examples, F1 was 0.86 versus 0.25 for an illustrative fixed ₹1,000 cutoff.
+These small, hand-authored scenarios establish expected behavior. Performance on
+real transaction data remains unmeasured.
+
 ## 🧱 Tech Stack
 
 **🎨 Frontend**
