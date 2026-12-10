@@ -17,10 +17,10 @@ export const getAiInsights = async (req, res) => {
     }).populate("category");
 
     const today = dateKey();
-    const { scheduled: upcomingBills, expenseForecast } = await predictExpenses(req.userId, today);
+    const { scheduled: upcomingBills, expenseForecast } = await predictExpenses(req.userId, today, now);
     if (!req.body.allowExternalAI || !process.env.GEMINI_API_KEY) {
       const range = statementRange({ period: "custom", start: plusDays(today, -29), end: today });
-      const statement = await buildStatement(req.user, range);
+      const statement = await buildStatement(req.user, range, now);
       return res.json({ insights: statement.insights.join("\n"), upcomingBills, expenseForecast });
     }
     if (transactions.length === 0) {

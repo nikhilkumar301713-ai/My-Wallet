@@ -12,7 +12,8 @@ const router = express.Router();
 router.use(isAuth);
 
 router.get("/", endpoint(async (req, res) => {
-  const today = dateKey();
+  const asOf = new Date();
+  const today = dateKey(asOf);
   const month = today.slice(0, 7) + "-01";
   const year = today.slice(0, 4) + "-01-01";
   const from = req.query.from || month;
@@ -22,10 +23,10 @@ router.get("/", endpoint(async (req, res) => {
   }
   const [bills, occurrences, monthly, annual, forecast, budgets] = await Promise.all([
     Bill.find({ user: req.userId, archivedAt: null }).sort("name").lean(),
-    billSchedule(req.userId, from, through, { materialize: true }),
-    forecastBills(req.userId, month, plusDays(addMonths(month, 1), -1)),
-    forecastBills(req.userId, year, plusDays(addMonths(year, 12), -1)),
-    predictExpenses(req.userId, today),
+    billSchedule(req.userId, from, through, { materialize: true, asOf }),
+    forecastBills(req.userId, month, plusDays(addMonths(month, 1), -1), asOf),
+    forecastBills(req.userId, year, plusDays(addMonths(year, 12), -1), asOf),
+    predictExpenses(req.userId, today, asOf),
     Budget.find({ user: req.userId, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })
       .populate("category").lean(),
   ]);
@@ -104,7 +105,8 @@ router.put("/occurrences/:id/paid", endpoint(async (req, res) => {
   }
   const schedule = await billSchedule(req.userId, item.due, item.due);
   const due = schedule.find((row) => String(row._id) === String(item._id));
-  const maximum = Math.max(0, item.expectedMinor - ((due?.paidMinor ?? item.manualPaidMinor) - item.manualPaidMinor));
+  const linkedMinor = due ? due.paidMinor - due.manualPaidMinor + due.scheduledMinor : 0;
+  const maximum = Math.max(0, item.expectedMinor - linkedMinor);
   if (manualPaidMinor > maximum) throw httpError(409, "This occurrence already has a linked payment.");
   item.manualPaidMinor = manualPaidMinor;
   await item.save();
@@ -127,7 +129,9 @@ router.put("/matches/:id", endpoint(async (req, res) => {
   }
   const result = await Transaction.updateOne({ _id: tx._id, user: req.userId, billOccurrence: null },
     { $set: { billOccurrence: occurrence } });
-  if (!result.modifiedCount) throw httpError(409, "This payment was already linked.");
+  if (!result.modifiedCount && !await Transaction.exists({ _id: tx._id, user: req.userId, billOccurrence: occurrence })) {
+    throw httpError(409, "This payment was already linked.");
+  }
   res.json({ linked: occurrence });
 }));
 

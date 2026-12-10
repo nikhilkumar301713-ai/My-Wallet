@@ -3,7 +3,7 @@ import TrendLineChart from "./TrendLineChart.jsx";
 import axios from "../utils/axiosInstance.js";
 import { errorMessage } from "../utils/finance.js";
 
-export default function StatementTrend() {
+export default function StatementTrend({ currency }) {
   const [months, setMonths] = useState(6);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -11,11 +11,11 @@ export default function StatementTrend() {
     const controller = new AbortController();
     setError("");
     setResult(null);
-    axios.get("/reports/trend", { params: { months }, signal: controller.signal })
-      .then(({ data }) => setResult(data))
+    axios.get("/reports/trend", { params: { months, currency }, signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setResult(data); })
       .catch((err) => { if (!controller.signal.aborted) setError(errorMessage(err)); });
     return () => controller.abort();
-  }, [months]);
+  }, [months, currency]);
   return <div>
     <div className="wallet-fields">
       <label>Trend window<select value={months} onChange={(e) => setMonths(Number(e.target.value))}>
@@ -23,8 +23,7 @@ export default function StatementTrend() {
       </select></label>
     </div>
     {error ? <p className="wallet-error" role="alert">{error}</p> :
-      result ? <><p>Recorded amounts in {result.currency}.
-        {result.unconverted && " Some currencies are omitted because exchange rates are unavailable."}</p>
-        <TrendLineChart data={result.trend} /></> : <p role="status">Loading trend…</p>}
+      result ? <><p>Recorded amounts in {result.currency}.</p>
+        <TrendLineChart data={result.trend} currency={result.currency} /></> : <p role="status">Loading trend…</p>}
   </div>;
 }

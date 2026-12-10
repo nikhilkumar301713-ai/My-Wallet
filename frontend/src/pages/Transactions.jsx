@@ -5,15 +5,14 @@ import toast from "react-hot-toast";
 import { useCategories } from "../customHooks/useCategories.js";
 import useWalletData from "../customHooks/useWalletData.js";
 import api from "../utils/axiosInstance.js";
-import { downloadFile, errorMessage, formatMoney, indiaDay, toMinor } from "../utils/finance.js";
+import { downloadFile, errorMessage, formatMoney, indiaDay, supportedCurrencies, toMinor } from "../utils/finance.js";
 import { categoryIcon, displayDate, displayTime, prettyName, transactionTitle } from "../utils/presentation.js";
 import { Empty, PageHeading, Panel, Status } from "../components/Design.jsx";
 import Modal from "../components/Modal.jsx";
 
-const initial = { type: "", category: "", startDate: "", endDate: "", paymentApp: "", status: "", currency: "", sort: "-date" };
+const initial = { type: "", category: "", startDate: "", endDate: "", paymentApp: "", status: "", sort: "-date" };
 const pageSize = 20;
 const paymentOptions = ["Google Pay", "PhonePe", "Paytm", "BHIM"];
-const currencyOptions = Intl.supportedValuesOf("currency");
 const toneFor = (status) => status === "successful" ? "positive" : status === "failed" ? "negative" :
   ["pending", "scheduled"].includes(status) ? "warning" : "neutral";
 
@@ -56,7 +55,8 @@ function TransactionDetails({ row, close, edit }) {
 }
 
 export default function Transactions() {
-  const { openEntry, revision, invalidate } = useOutletContext();
+  const { openEntry, revision, invalidate, currency, preferredCurrency, setCurrency } = useOutletContext();
+  const [showAllCurrencies, setShowAllCurrencies] = useState(false);
   const [params, setParams] = useSearchParams();
   const search = params.get("q") || "";
   const [page, setPage] = useState(1);
@@ -66,7 +66,7 @@ export default function Transactions() {
   const [busy, setBusy] = useState(false);
   const { categories } = useCategories();
   const validDates = !filters.startDate || !filters.endDate || filters.startDate <= filters.endDate;
-  const queries = new URLSearchParams(Object.entries({ search, ...filters }).filter(([, value]) => value));
+  const queries = new URLSearchParams(Object.entries({ search, ...filters, currency: showAllCurrencies ? "" : currency }).filter(([, value]) => value));
   const query = queries.toString();
   const result = useWalletData(validDates ? "/transactions?" + query + "&page=" + page + "&limit=" + pageSize : null, revision, 35_000);
   const rows = result.data?.transactions || [];
@@ -135,10 +135,18 @@ export default function Transactions() {
           <option value="">All statuses</option>{["completed", "scheduled", "recorded", "successful", "pending", "failed", "refunded", "reversed"].map((status) =>
             <option key={status} value={status}>{prettyName(status)}</option>)}
         </select></label>
-        <label>Currency<select value={filters.currency} onChange={(event) => update("currency", event.target.value)}>
-          <option value="">All currencies</option>{currencyOptions.map((code) => <option key={code}>{code}</option>)}
+        <label>Currency<select aria-label="Transaction currency" value={showAllCurrencies ? "" : currency}
+          onChange={(event) => {
+            const code = event.target.value;
+            setShowAllCurrencies(!code);
+            if (code) setCurrency(code);
+            setPage(1);
+          }}>
+          <option value="">All currencies</option>{supportedCurrencies.map((code) => <option key={code}>{code}</option>)}
         </select></label>
-        <button onClick={() => { setFilters(initial); searchFor(""); }}>Clear filters</button>
+        <button onClick={() => {
+          setFilters(initial); setShowAllCurrencies(false); setCurrency(preferredCurrency); searchFor("");
+        }}>Clear filters</button>
       </div>
       {!validDates && <p className="wallet-error" role="alert">Choose a start date on or before the end date.</p>}
     </Panel>

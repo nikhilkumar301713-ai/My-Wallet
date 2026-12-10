@@ -22,14 +22,16 @@ export const createBudget = endpoint(async (req, res) => {
 });
 
 export const getBudgets = endpoint(async (req, res) => {
-  const month = Number(req.query.month) || Number(dateKey().slice(5, 7));
-  const year = Number(req.query.year) || Number(dateKey().slice(0, 4));
+  const asOf = new Date();
+  const today = dateKey(asOf);
+  const month = Number(req.query.month) || Number(today.slice(5, 7));
+  const year = Number(req.query.year) || Number(today.slice(0, 4));
   const range = statementRange({ period: "monthly", anchor: String(year) + "-" + String(month).padStart(2, "0") + "-01" });
   const [budgets, transactions, forecast] = await Promise.all([
     Budget.find({ user: req.userId, month, year }).populate({ path: "category", match: { user: req.userId } }).lean(),
-    Transaction.find({ user: req.userId, type: "expense", ...completedLedger(new Date(), range) })
+    Transaction.find({ user: req.userId, type: "expense", ...completedLedger(asOf, range) })
       .select("category currency amount amountMinor").lean(),
-    forecastBills(req.userId, range.start, range.end),
+    forecastBills(req.userId, range.start, range.end, asOf),
   ]);
   const totals = new Map();
   for (const tx of transactions) {

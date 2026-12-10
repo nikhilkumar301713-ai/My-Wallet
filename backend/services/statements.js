@@ -88,7 +88,7 @@ export function summarize(transactions, budgets, range, budgetCurrency, billFore
   return { totals, performance, insights, bills: billForecast, transactionCount: transactions.length };
 }
 
-export async function buildStatement(user, range, asOf = new Date()) {
+export async function buildStatement(user, range, asOf = new Date(), currency) {
   const [records, budgets, bills] = await Promise.all([
     Transaction.find({ user: user._id, ...completedLedger(asOf, range) })
       .select("date type currency amount amountMinor category paymentApp paymentMethod source paymentStatus merchant reference note")
@@ -97,7 +97,7 @@ export async function buildStatement(user, range, asOf = new Date()) {
       { $gte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.start.slice(0, 7).replace("-", ""))] },
       { $lte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.end.slice(0, 7).replace("-", ""))] },
     ] } }).populate({ path: "category", match: { user: user._id }, select: "name" }).sort({ year: 1, month: 1 }).lean(),
-    forecastBills(user._id, range.start, range.end),
+    forecastBills(user._id, range.start, range.end, asOf),
   ]);
   const transactions = records.map((tx) => ({
     id: String(tx._id), date: dateKey(tx.date), timestamp: tx.date.toISOString(), currency: tx.currency || "USD",
@@ -109,5 +109,18 @@ export async function buildStatement(user, range, asOf = new Date()) {
   const billForecast = bills.rows.map((row) => ({ name: row.definition.name, category: row.definition.category,
     date: row.due, status: row.status, currency: row.currency, expectedMinor: row.expectedMinor,
     paidMinor: row.paidMinor, remainingMinor: row.remainingMinor }));
-  return { range, ...summarize(transactions, budgets, range, user.currency || "USD", billForecast), transactions };
+  const budgetCurrency = user.currency || "USD";
+  const availableCurrencies = [...new Set([
+    ...transactions.map((row) => row.currency),
+    ...budgets.map((row) => row.currency || budgetCurrency),
+    ...billForecast.map((row) => row.currency),
+  ])].sort();
+  const selectedTransactions = currency ? transactions.filter((row) => row.currency === currency) : transactions;
+  const selectedBudgets = currency ? budgets.filter((row) => (row.currency || budgetCurrency) === currency) : budgets;
+  const selectedBills = currency ? billForecast.filter((row) => row.currency === currency) : billForecast;
+  const summary = summarize(selectedTransactions, selectedBudgets, range, budgetCurrency, selectedBills);
+  if (currency && !summary.totals.length) {
+    summary.totals.push({ currency, incomeMinor: 0, expenseMinor: 0, savingsMinor: 0, categories: [], apps: [] });
+  }
+  return { range, availableCurrencies, ...summary, transactions: selectedTransactions };
 }

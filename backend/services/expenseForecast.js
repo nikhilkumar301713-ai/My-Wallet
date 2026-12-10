@@ -6,10 +6,10 @@ import { DAY, dateKey, dateStart, normalizeMerchant, plusDays, toMinor } from ".
 const historyDays = 84;
 const horizon = 30;
 
-export async function predictExpenses(user, today = dateKey()) {
+export async function predictExpenses(user, today = dateKey(), asOf = new Date()) {
   const start = plusDays(today, -historyDays);
   const [scheduled, definitions, history] = await Promise.all([
-    forecastBills(user, today, plusDays(today, horizon - 1)),
+    forecastBills(user, today, plusDays(today, horizon - 1), asOf),
     Bill.find({ user, archivedAt: null, recurrence: { $ne: "once" } }).select("merchantKey currency").lean(),
     Transaction.find({ user, type: "expense", source: { $ne: "simulation" }, billOccurrence: null,
       date: { $gte: dateStart(start), $lt: dateStart(today) } })

@@ -28,6 +28,11 @@ The redesigned web routes are preserved. See the [17 desktop screenshots](docs/s
 - Dashboard, Analytics and Reports use original-currency statement totals. Reports initially uses the account currency when that currency has records, matching Dashboard. Chart tick labels, cards, tooltips and transaction amounts share the web formatter. Cash-flow CSV and PDF exports keep amounts in their original currency.
 - The backend regression checks exact timestamp boundaries, future income and expense, pending expenses, INR and JPY totals, budget spend, and CSV output. The browser regression checks Dashboard, Analytics, Transactions and Reports against the same statement and verifies INR and EUR rendering. All ten backend tests, the frontend lint and production build, and the desktop and mobile Chrome smoke suite passed. Direct formatter checks passed for INR, USD, EUR, JPY and KWD. Physical Android testing remains paused. Live notifications, device-side offline recovery and reminder timing remain unverified.
 
+## Financial consistency hotfix
+
+- Use the server's completed-ledger cutoff for linked bill payments. Scheduled links reserve part of an occurrence without changing its paid amount. Reports, bill forecasts and reminder jobs evaluate against the same cutoff. The regression suite checks past payments, the exact timestamp boundary, a payment four minutes in the future, time advancement, partial payments, automatic and manual linking, replay and account isolation.
+- Share the chosen currency across the four financial views during navigation. A date range without transactions in that currency shows zero or an empty chart. Regression fixtures cover INR, USD, EUR, JPY and KWD, including native units, currency-specific statement downloads and changes to the selected period.
+
 ## Phase 3 · Personalized expense categorization
 
 The current phase adds local TF-IDF inference for manual and detected expenses, recorded category corrections, private merchant preferences, and an AI Insights review panel. The [model guide](docs/ML_CATEGORIZATION.md) covers the previous implementation, setup, architecture, dataset, benchmark method, outage handling, and interview questions. The [evaluation report](docs/ML_EVALUATION.md) includes the algorithm comparison, confusion matrix, class distribution and measured latency.
