@@ -37,7 +37,7 @@ const ResetPassword = () => {
           <input
             name="email"
             type="email"
-            placeholder="Email address"
+            aria-label="Email address" placeholder="Email address"
             value={form.email}
             onChange={handleChange}
             required
@@ -45,7 +45,7 @@ const ResetPassword = () => {
           />
           <input
             name="otp"
-            placeholder="Enter OTP"
+            aria-label="Verification code" placeholder="Enter OTP"
             value={form.otp}
             onChange={handleChange}
             required
@@ -54,7 +54,7 @@ const ResetPassword = () => {
           <input
             name="newPassword"
             type="password"
-            placeholder="New password"
+            aria-label="New password" placeholder="New password"
             value={form.newPassword}
             onChange={handleChange}
             required

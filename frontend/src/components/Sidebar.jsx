@@ -1,56 +1,52 @@
 import { NavLink } from "react-router-dom";
 import {
-  LayoutDashboard,
-  ArrowLeftRight,
-  PiggyBank,
-  Target,
-  BarChart3,
-  Sparkles,
-  Settings,
-  Wallet,
-  CalendarDays,
-  Smartphone,
+  LayoutDashboard, ArrowLeftRight, ChartNoAxesCombined, PiggyBank, Target, CalendarDays,
+  Smartphone, Files, Sparkles, Settings, CircleUserRound, CircleHelp, WalletCards, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 
-export const links = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
-  { to: "/budgets", label: "Budgets", icon: PiggyBank },
-  { to: "/goals", label: "Goals", icon: Target },
-  { to: "/payment-apps", label: "Link payment apps", icon: Smartphone },
-  { to: "/bills", label: "Bills & reminders", icon: CalendarDays },
-  { to: "/reports", label: "Reports & statements", icon: BarChart3 },
-  { to: "/ai-insights", label: "AI Insights", icon: Sparkles },
-  { to: "/settings", label: "Settings", icon: Settings },
+export const groups = [
+  { label: "Overview", items: [
+    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
+    { to: "/analytics", label: "Analytics", icon: ChartNoAxesCombined },
+  ] },
+  { label: "Financial planning", items: [
+    { to: "/budgets", label: "Budgets", icon: PiggyBank },
+    { to: "/goals", label: "Savings goals", icon: Target },
+    { to: "/bills", label: "Bills & reminders", icon: CalendarDays },
+  ] },
+  { label: "Tools", items: [
+    { to: "/payment-apps", label: "Link payment apps", icon: Smartphone },
+    { to: "/reports", label: "Reports & statements", icon: Files },
+    { to: "/ai-insights", label: "AI insights", icon: Sparkles },
+  ] },
+  { label: "Account", items: [
+    { to: "/settings", label: "Settings", icon: Settings },
+    { to: "/profile", label: "Profile", icon: CircleUserRound },
+    { to: "/help", label: "Help", icon: CircleHelp },
+  ] },
 ];
 
-const Sidebar = () => {
-  return (
-    <aside className="hidden md:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-      <div className="flex items-center gap-2 px-2 mb-8">
-        <Wallet className="text-primary-600" size={26} />
-        <span className="text-xl font-bold">MyWallet</span>
-      </div>
-      <nav className="flex flex-col gap-1">
-        {links.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-primary-50 dark:bg-primary-500/10 text-primary-600 dark:text-primary-400"
-                  : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-              }`
-            }
-          >
-            <Icon size={18} />
-            {label}
-          </NavLink>
-        ))}
-      </nav>
-    </aside>
-  );
-};
+export const links = groups.flatMap((group) => group.items);
 
-export default Sidebar;
+export default function Sidebar({ collapsed, onToggle }) {
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  return <aside className={"wallet-sidebar" + (collapsed ? " is-collapsed" : "")}>
+    <div className="sidebar-brand">
+      <NavLink to="/dashboard" aria-label="My Wallet dashboard" className="wallet-brand">
+        <span className="brand-mark"><WalletCards size={19} /></span><span>My Wallet</span>
+      </NavLink>
+      <button className="icon-button sidebar-toggle" type="button" onClick={onToggle}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed}><ToggleIcon size={17} /></button>
+    </div>
+    <nav aria-label="Primary navigation" className="sidebar-links">
+      {groups.map((group) => <div className="nav-group" key={group.label}>
+        <p>{group.label}</p>
+        {group.items.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} title={label}
+          aria-label={label} className={({ isActive }) => isActive ? "nav-item is-active" : "nav-item"}>
+          <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
+        </NavLink>)}
+      </div>)}
+    </nav>
+  </aside>;
+}

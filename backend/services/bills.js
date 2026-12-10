@@ -57,7 +57,9 @@ export async function billSchedule(user, from, through, { materialize = false } 
   const byKey = new Map(stored.map((item) => [item.bill + "/" + item.due, item]));
   const pending = [];
   for (const bill of bills) {
-    for (const due of billDates(bill, from, through)) {
+    const archiveDay = bill.archivedAt && dateKey(bill.archivedAt);
+    const lastDay = archiveDay && archiveDay <= through ? plusDays(archiveDay, -1) : through;
+    for (const due of billDates(bill, from, lastDay)) {
       const key = bill._id + "/" + due;
       if (byKey.has(key)) continue;
       const item = { user, bill: bill._id, due, currency: bill.currency, expectedMinor: bill.expectedMinor, manualPaidMinor: 0 };
@@ -86,7 +88,8 @@ export async function billSchedule(user, from, through, { materialize = false } 
     const overdue = remainingMinor > 0 && row.due < today;
     const status = remainingMinor === 0 ? "paid" : paidMinor > 0 ? "partially paid" : overdue ? "overdue" : "unpaid";
     return { ...row, definition: billsById.get(String(row.bill)), paidMinor, remainingMinor, overdue, status };
-  }).sort((a, b) => a.due.localeCompare(b.due) || a.definition.name.localeCompare(b.definition.name));
+  }).filter((row) => !row.definition.archivedAt || row.due < dateKey(row.definition.archivedAt) || row.paidMinor > 0)
+    .sort((a, b) => a.due.localeCompare(b.due) || a.definition.name.localeCompare(b.definition.name));
 }
 
 export async function paymentCandidates(tx) {
@@ -95,7 +98,7 @@ export async function paymentCandidates(tx) {
   const day = dateKey(tx.date);
   const amount = tx.amountMinor ?? toMinor(tx.amount, tx.currency || "USD");
   const rows = await billSchedule(tx.user, plusDays(day, -10), plusDays(day, 10), { materialize: true });
-  return rows.filter((row) => row.definition.merchantKey === merchant && row.currency === tx.currency &&
+  return rows.filter((row) => !row.definition.archivedAt && row.definition.merchantKey === merchant && row.currency === tx.currency &&
     row.remainingMinor > 0 && amount <= row.remainingMinor);
 }
 
@@ -157,7 +160,7 @@ export function predictBills(transactions, today = dateKey()) {
 export async function getPredictions(user) {
   const today = dateKey();
   const [bills, transactions] = await Promise.all([
-    Bill.find({ user }).select("predictionKey merchantKey currency recurrence").lean(),
+    Bill.find({ user, archivedAt: null }).select("predictionKey merchantKey currency recurrence").lean(),
     Transaction.find({ user, type: "expense", date: { $gte: dateStart(plusDays(today, -800)),
       $lt: dateStart(plusDays(today, 1)) }, source: { $ne: "simulation" } })
       .select("type merchant note currency amount amountMinor date").lean(),
@@ -176,6 +179,7 @@ export async function forecastBills(user, from, through) {
   const forecasts = new Map();
   const subscriptions = new Map();
   for (const row of rows) {
+    if (row.definition.archivedAt) continue;
     const item = forecasts.get(row.currency) || { currency: row.currency, remainingMinor: 0, byCategory: {} };
     item.remainingMinor += row.remainingMinor;
     item.byCategory[row.definition.category] = (item.byCategory[row.definition.category] || 0) + row.remainingMinor;

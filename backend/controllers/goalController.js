@@ -3,9 +3,15 @@ import Goal from "../models/goalModel.js";
 export const createGoal = async (req, res) => {
   try {
     const { title, targetAmount, targetDate, icon } = req.body;
+    if (typeof title !== "string" || !title.trim() || title.trim().length > 120 ||
+      !Number.isFinite(Number(targetAmount)) || Number(targetAmount) <= 0 ||
+      (targetDate && !Number.isFinite(+new Date(targetDate)))) {
+      return res.status(400).json({ message: "Enter a goal name, positive target, and a valid date." });
+    }
     const goal = await Goal.create({
       user: req.userId,
-      title,
+      title: title.trim(),
+      currency: req.user.currency || 'USD',
       targetAmount,
       targetDate,
       icon,
@@ -28,6 +34,9 @@ export const getGoals = async (req, res) => {
 export const contributeToGoal = async (req, res) => {
   try {
     const { amount } = req.body;
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      return res.status(400).json({ message: "Enter a positive contribution amount." });
+    }
     const goal = await Goal.findOne({ _id: req.params.id, user: req.userId });
     if (!goal) return res.status(404).json({ message: "Goal not found." });
 

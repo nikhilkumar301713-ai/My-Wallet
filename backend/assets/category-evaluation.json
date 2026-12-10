@@ -1,0 +1,555 @@
+{
+  "version": "my-wallet-tfidf-lr-v1",
+  "artifactSha256": "961247fb66a71e33f0abbd6792b5e36c3618dee652b0c0cc8f9f32ac19b37e87",
+  "sklearn": "1.9.1",
+  "selected": "Selective logistic regression",
+  "threshold": 0.275,
+  "featureCount": 2478,
+  "labels": [
+    "Bills & Utilities",
+    "Education",
+    "Entertainment",
+    "Food & Dining",
+    "Groceries",
+    "Healthcare",
+    "Investments",
+    "Other",
+    "Rent",
+    "Shopping",
+    "Subscriptions",
+    "Transportation",
+    "Travel"
+  ],
+  "dataset": {
+    "train": {
+      "Food & Dining": 108,
+      "Groceries": 126,
+      "Shopping": 126,
+      "Transportation": 108,
+      "Bills & Utilities": 108,
+      "Entertainment": 108,
+      "Healthcare": 108,
+      "Education": 108,
+      "Travel": 108,
+      "Rent": 108,
+      "Subscriptions": 126,
+      "Investments": 126,
+      "Other": 108
+    },
+    "validation": {
+      "Food & Dining": 36,
+      "Groceries": 18,
+      "Shopping": 18,
+      "Transportation": 36,
+      "Bills & Utilities": 36,
+      "Entertainment": 36,
+      "Healthcare": 36,
+      "Education": 36,
+      "Travel": 36,
+      "Rent": 36,
+      "Subscriptions": 36,
+      "Investments": 18,
+      "Other": 36
+    },
+    "test": {
+      "Food & Dining": 36,
+      "Groceries": 36,
+      "Shopping": 36,
+      "Transportation": 36,
+      "Bills & Utilities": 36,
+      "Entertainment": 36,
+      "Healthcare": 36,
+      "Education": 36,
+      "Travel": 36,
+      "Rent": 36,
+      "Subscriptions": 18,
+      "Investments": 36,
+      "Other": 36
+    }
+  },
+  "comparison": [
+    {
+      "approach": "Existing rules (cold start)",
+      "validation": {
+        "accuracy": 0.15942,
+        "macroF1": 0.103685,
+        "macroPrecision": 0.161058,
+        "macroRecall": 0.141026
+      },
+      "test": {
+        "accuracy": 0.113333,
+        "macroF1": 0.057008,
+        "macroPrecision": 0.083289,
+        "macroRecall": 0.108974
+      }
+    },
+    {
+      "approach": "Exact merchant lookup",
+      "validation": {
+        "accuracy": 0.086957,
+        "macroF1": 0.012308,
+        "macroPrecision": 0.006689,
+        "macroRecall": 0.076923
+      },
+      "test": {
+        "accuracy": 0.08,
+        "macroF1": 0.011396,
+        "macroPrecision": 0.006154,
+        "macroRecall": 0.076923
+      }
+    },
+    {
+      "approach": "MultinomialNB",
+      "validation": {
+        "accuracy": 0.833333,
+        "macroF1": 0.828683,
+        "macroPrecision": 0.830843,
+        "macroRecall": 0.839744
+      },
+      "test": {
+        "accuracy": 0.826667,
+        "macroF1": 0.825324,
+        "macroPrecision": 0.833815,
+        "macroRecall": 0.82265
+      }
+    },
+    {
+      "approach": "LinearSVC",
+      "validation": {
+        "accuracy": 0.84058,
+        "macroF1": 0.840848,
+        "macroPrecision": 0.846009,
+        "macroRecall": 0.850427
+      },
+      "test": {
+        "accuracy": 0.853333,
+        "macroF1": 0.847069,
+        "macroPrecision": 0.854139,
+        "macroRecall": 0.846154
+      }
+    },
+    {
+      "approach": "LogisticRegression",
+      "validation": {
+        "accuracy": 0.811594,
+        "macroF1": 0.809818,
+        "macroPrecision": 0.812741,
+        "macroRecall": 0.82265
+      },
+      "test": {
+        "accuracy": 0.848889,
+        "macroF1": 0.840417,
+        "macroPrecision": 0.84673,
+        "macroRecall": 0.84188
+      }
+    },
+    {
+      "approach": "Selective logistic regression",
+      "validation": {
+        "accuracy": 0.770531,
+        "macroF1": 0.799258,
+        "macroPrecision": 0.865436,
+        "macroRecall": 0.777778
+      },
+      "test": {
+        "accuracy": 0.797778,
+        "macroF1": 0.825648,
+        "macroPrecision": 0.906332,
+        "macroRecall": 0.792735
+      }
+    },
+    {
+      "approach": "Hybrid: selective LR + legacy rules",
+      "validation": {
+        "accuracy": 0.770531,
+        "macroF1": 0.799258,
+        "macroPrecision": 0.865436,
+        "macroRecall": 0.777778
+      },
+      "test": {
+        "accuracy": 0.8,
+        "macroF1": 0.827013,
+        "macroPrecision": 0.906553,
+        "macroRecall": 0.794872
+      }
+    }
+  ],
+  "confusionMatrix": [
+    [
+      33,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      27,
+      0,
+      0,
+      0,
+      0,
+      0,
+      7,
+      0,
+      0,
+      0,
+      2,
+      0
+    ],
+    [
+      0,
+      0,
+      25,
+      0,
+      0,
+      0,
+      0,
+      10,
+      0,
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      25,
+      0,
+      0,
+      0,
+      11,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      30,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      34,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      24,
+      10,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      35,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      9,
+      27,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      29,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      4,
+      0,
+      1,
+      12,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      2,
+      2,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      29,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      29
+    ]
+  ],
+  "perCategory": {
+    "Bills & Utilities": {
+      "precision": 0.970588,
+      "recall": 0.916667,
+      "f1-score": 0.942857,
+      "support": 36.0
+    },
+    "Education": {
+      "precision": 0.964286,
+      "recall": 0.75,
+      "f1-score": 0.84375,
+      "support": 36.0
+    },
+    "Entertainment": {
+      "precision": 0.961538,
+      "recall": 0.694444,
+      "f1-score": 0.806452,
+      "support": 36.0
+    },
+    "Food & Dining": {
+      "precision": 0.925926,
+      "recall": 0.694444,
+      "f1-score": 0.793651,
+      "support": 36.0
+    },
+    "Groceries": {
+      "precision": 0.909091,
+      "recall": 0.833333,
+      "f1-score": 0.869565,
+      "support": 36.0
+    },
+    "Healthcare": {
+      "precision": 1.0,
+      "recall": 0.944444,
+      "f1-score": 0.971429,
+      "support": 36.0
+    },
+    "Investments": {
+      "precision": 1.0,
+      "recall": 0.666667,
+      "f1-score": 0.8,
+      "support": 36.0
+    },
+    "Other": {
+      "precision": 0.315315,
+      "recall": 0.972222,
+      "f1-score": 0.47619,
+      "support": 36.0
+    },
+    "Rent": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1-score": 0.857143,
+      "support": 36.0
+    },
+    "Shopping": {
+      "precision": 0.90625,
+      "recall": 0.805556,
+      "f1-score": 0.852941,
+      "support": 36.0
+    },
+    "Subscriptions": {
+      "precision": 0.923077,
+      "recall": 0.666667,
+      "f1-score": 0.774194,
+      "support": 18.0
+    },
+    "Transportation": {
+      "precision": 0.90625,
+      "recall": 0.805556,
+      "f1-score": 0.852941,
+      "support": 36.0
+    },
+    "Travel": {
+      "precision": 1.0,
+      "recall": 0.805556,
+      "f1-score": 0.892308,
+      "support": 36.0
+    }
+  },
+  "unknownMerchants": {
+    "accuracy": 0.797778,
+    "macroF1": 0.825648,
+    "macroPrecision": 0.906332,
+    "macroRecall": 0.792735,
+    "rows": 450
+  },
+  "syntheticScoreCoverage": 0.806667,
+  "syntheticCoveredAccuracy": 0.950413,
+  "confidenceBins": [
+    {
+      "meanScore": 0.150464,
+      "observedCorrect": 0.151515
+    },
+    {
+      "meanScore": 0.306037,
+      "observedCorrect": 0.763314
+    },
+    {
+      "meanScore": 0.505597,
+      "observedCorrect": 1.0
+    },
+    {
+      "meanScore": 0.675533,
+      "observedCorrect": 1.0
+    },
+    {
+      "meanScore": 0.843222,
+      "observedCorrect": 1.0
+    }
+  ],
+  "topLabelBrier": 0.253723,
+  "lrScoringMedianMs": 0.41965,
+  "paritySamples": [
+    {
+      "split": "test",
+      "family": "Indian Coffee House",
+      "merchant": "Indian Coffee House",
+      "description": "UPI paid to Indian Coffee House / cafe snack",
+      "label": "Food & Dining",
+      "currency": "INR",
+      "method": "wallet",
+      "amount": 11012,
+      "score": 0.470008
+    },
+    {
+      "split": "test",
+      "family": "Chai Point",
+      "merchant": "Chi Point",
+      "description": "restaurant // portfolio funding",
+      "label": "Food & Dining",
+      "currency": "INR",
+      "method": "bank transfer",
+      "amount": 10913,
+      "score": 0.275943
+    },
+    {
+      "split": "test",
+      "family": "Lifestyle Stores",
+      "merchant": "",
+      "description": "txn complete / shoes",
+      "label": "Shopping",
+      "currency": "INR",
+      "method": "cash",
+      "amount": 5551,
+      "score": 0.554554
+    },
+    {
+      "split": "test",
+      "family": "Bounce",
+      "merchant": "Bounce",
+      "description": "bik taxi :: diagnostic",
+      "label": "Transportation",
+      "currency": "INR",
+      "method": "upi",
+      "amount": 13014,
+      "score": 0.47855
+    },
+    {
+      "split": "test",
+      "family": "Metropolis Lab",
+      "merchant": "Metropolis Lb",
+      "description": "pharmacy // recurring software",
+      "label": "Healthcare",
+      "currency": "INR",
+      "method": "wallet",
+      "amount": 1799,
+      "score": 0.471761
+    },
+    {
+      "split": "test",
+      "family": "Akasa Air",
+      "merchant": "Akasa Air",
+      "description": "UPI paid to Akasa Air / intercity trip",
+      "label": "Travel",
+      "currency": "INR",
+      "method": "bank transfer",
+      "amount": 7209,
+      "score": 0.724481
+    }
+  ]
+}

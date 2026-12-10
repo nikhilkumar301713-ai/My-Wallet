@@ -1,9 +1,11 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
-import { Sparkles, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import axiosInstance from "../utils/axiosInstance.js";
 
 import { formatMoney } from "../utils/finance.js";
+import CategorizationInsights from "../components/CategorizationInsights.jsx";
+import { PageHeading } from "../components/Design.jsx";
 
 const AIInsights = () => {
   const [allowExternalAI, setAllowExternalAI] = useState(false);
@@ -42,10 +44,9 @@ const AIInsights = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <h1 className="text-xl font-semibold flex items-center gap-2">
-        <Sparkles className="text-primary-600" size={20} /> AI Financial Insights
-      </h1>
+    <div className="wallet-finance">
+      <PageHeading title="AI insights" description="Review expense categorization, spending patterns and projected expenses." />
+      <CategorizationInsights />
 
       {forecast.length > 0 && <section className="wallet-finance wallet-panel">
         <h2>30-day expense forecast</h2>
@@ -59,7 +60,7 @@ const AIInsights = () => {
         Allow Gemini to process transaction amounts, dates and categories for this session
       </label>
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+      <div className="wallet-panel">
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">30-day spending analysis</h2>
           <button
@@ -74,15 +75,16 @@ const AIInsights = () => {
           <p className="text-sm whitespace-pre-line text-gray-700 dark:text-gray-300">{insights}</p>
         ) : (
           <p className="text-sm text-gray-400">
-            Click "Generate Insights" to get an AI-powered breakdown of your recent spending.
+            Generate insights to review recorded spending across the last 30 days.
           </p>
         )}
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+      <div className="wallet-panel">
         <h2 className="font-semibold mb-3">Ask about your finances</h2>
         <form onSubmit={handleAsk} className="flex gap-2 mb-3">
           <input
+            aria-label="Question about your finances"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="e.g. How much did I spend on food last month?"
@@ -90,6 +92,7 @@ const AIInsights = () => {
           />
           <button
             type="submit"
+            aria-label="Send question"
             disabled={loadingAnswer || !allowExternalAI}
             className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg disabled:opacity-60"
           >

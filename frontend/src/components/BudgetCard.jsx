@@ -1,29 +1,24 @@
-import { getCurrencySymbol } from "../utils/currencyFormat.js";
+import { Pencil, Trash2, WalletCards } from "lucide-react";
+import { Panel, Progress, Status } from "./Design.jsx";
+import { displayMoney } from "../utils/presentation.js";
 
-const BudgetCard = ({ budget }) => {
-  const { category, limitAmount, spent, percentUsed, recommendedIncrease, currency } = budget;
-  const symbol = getCurrencySymbol(currency || "USD");
-  const isOver = percentUsed > 100;
-  return (
-    <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4">
-      <div className="flex justify-between items-center mb-2">
-        <span className="font-medium text-sm">{category?.name}</span>
-        <span className="text-xs text-gray-400">
-          {symbol}{spent.toFixed(2)} / {symbol}{limitAmount.toFixed(2)}
-        </span>
-      </div>
-      <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-        <div
-          className={`h-full rounded-full ${isOver ? "bg-red-500" : "bg-primary-500"}`}
-          style={{ width: `${Math.min(percentUsed, 100)}%` }}
-        />
-      </div>
-      <p className={`text-xs mt-1 ${isOver ? "text-red-500" : "text-gray-400"}`}>
-        {percentUsed}% used
-      </p>
-      {recommendedIncrease > 0 && <p className="text-xs mt-2">Reserve another {symbol}{recommendedIncrease.toFixed(2)} for upcoming utility bills.</p>}
+export default function BudgetCard({ budget, edit, remove }) {
+  const { category, limitAmount, spent, percentUsed, remaining, recommendedIncrease, upcomingCommitment, currency = "USD" } = budget;
+  const status = remaining < 0 ? ["Over budget", "negative"] : remaining === 0 ? ["Limit reached", "warning"] :
+    percentUsed >= 80 ? ["Near limit", "warning"] : ["On track", "positive"];
+  return <Panel className="planning-card">
+    <div className="planning-top"><span className="category-mark"><WalletCards size={17} /></span>
+      <Status tone={status[1]}>{status[0]}</Status></div>
+    <h3>{category?.name || "Archived category"}</h3>
+    <dl className="planning-amounts">{[["Allocated", limitAmount], ["Spent", spent], ["Remaining", remaining]].map(([label, amount]) =>
+      <div key={label}><dt>{label}</dt><dd className={amount < 0 ? "tone-negative" : ""}>{displayMoney(amount, currency)}</dd></div>)}</dl>
+    <div className="planning-progress"><Progress value={percentUsed} label={"Budget used for " + (category?.name || "category")} tone={status[1]} />
+      <small>{percentUsed}% used</small></div>
+    {upcomingCommitment > 0 && <p>{displayMoney(upcomingCommitment, currency)} in upcoming utility bills.</p>}
+    {recommendedIncrease > 0 && <p className="tone-warning">Additional reserve needed: {displayMoney(recommendedIncrease, currency)}</p>}
+    <div className="wallet-actions">
+      {category?._id && <button onClick={edit}><Pencil size={14} /> Edit limit</button>}
+      <button onClick={remove} aria-label={"Delete budget for " + (category?.name || "category")}><Trash2 size={15} /></button>
     </div>
-  );
-};
-
-export default BudgetCard;
+  </Panel>;
+}

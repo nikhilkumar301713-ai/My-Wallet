@@ -10,7 +10,7 @@ export async function predictExpenses(user, today = dateKey()) {
   const start = plusDays(today, -historyDays);
   const [scheduled, definitions, history] = await Promise.all([
     forecastBills(user, today, plusDays(today, horizon - 1)),
-    Bill.find({ user, recurrence: { $ne: "once" } }).select("merchantKey currency").lean(),
+    Bill.find({ user, archivedAt: null, recurrence: { $ne: "once" } }).select("merchantKey currency").lean(),
     Transaction.find({ user, type: "expense", source: { $ne: "simulation" }, billOccurrence: null,
       date: { $gte: dateStart(start), $lt: dateStart(today) } })
       .select("amount amountMinor currency date merchant note").lean(),

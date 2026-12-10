@@ -1,9 +1,10 @@
 # My Wallet
 
-My Wallet tracks expenses, bills, budgets, and savings. This branch adds database-backed statements, an Android companion for payment notifications, and smart bill reminders. The [previously deployed demo](https://my-wallet-5uah.onrender.com/) may show an older version.
+My Wallet tracks expenses, bills, budgets, and savings. This branch adds personalized expense categorization, a redesigned web dashboard, database-backed statements, an Android companion for payment notifications, and smart bill reminders. The [previously deployed demo](https://my-wallet-5uah.onrender.com/) may show an older version.
 
 | Feature | What you can do |
 | --- | --- |
+| Personalized categorization | Get local model suggestions for manually entered expenses and detected payments. Review uncertain categories and teach your account a merchant preference by correcting a category. See [model documentation](docs/ML_CATEGORIZATION.md) and [synthetic benchmarks](docs/ML_EVALUATION.md). |
 | Reports & statements | Choose a daily, weekly, monthly, quarterly, yearly, or custom range. Export PDF or CSV, print, and configure monthly statements with in-app notifications. |
 | Link payment apps | Pair the Kotlin Android companion, select payment apps, and review detected outgoing INR payments. The app can queue detections offline and retry without duplicating a previously imported event. The web simulator is labeled and has separate totals. |
 | Bills & reminders | Set one-time or recurring bills, use a due-date calendar, record partial payments, review suggested recurring charges and payment matches, and see upcoming costs in forecasts and budgets. |
@@ -13,6 +14,12 @@ My Wallet tracks expenses, bills, budgets, and savings. This branch adds databas
 These are browser screenshots captured with synthetic data. The payment screenshot shows a labeled simulation.
 
 <details open>
+<summary>Personalized expense categorization</summary>
+
+![AI Insights with synthetic benchmarks, category reviews and merchant preferences](docs/screenshots/ai-categorization.png)
+</details>
+
+<details>
 <summary>Reports &amp; statements</summary>
 
 ![Statement range, totals, charts and bill summaries](docs/screenshots/reports.png)
@@ -74,6 +81,15 @@ These are browser screenshots captured with synthetic data. The payment screensh
    ```
 
 7. Open [http://localhost:5173](http://localhost:5173), create a local account, and sign in. If the API responds but sign-in fails, check that you opened the web app at `localhost:5173` and that `FRONTEND_URL` in `backend/.env` matches it.
+
+## Try personalized categorization
+
+1. Open **Transactions → Add transaction**. Enter an example expense of ₹350 for Zomato with the note `restaurant dinner meal delivery`. The editor previews a category suggestion and why it was chosen.
+2. To teach your account a preference, select a different category and save. Try adding another synthetic expense for the same merchant. The editor shows **Your preference**.
+3. Open **AI insights** to review uncertain expenses, recent suggestions, category corrections, merchant preferences, and the model's held-out synthetic results.
+4. Use **Link payment apps → Simulator** to try payment reviews without affecting real totals or preferences.
+
+The packaged model runs locally without Python or an external AI service. The benchmarks use synthetic Indian payment descriptions. Physical Android delivery and real-world categorization accuracy still require verification.
 
 ## Connect a physical Android phone
 

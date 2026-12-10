@@ -8,7 +8,7 @@ import { dateKey, dateStart, plusDays } from "../utils/ledger.js";
 const nineAm = 9 * 60 * 60 * 1000;
 export async function reminderSchedule(user, from, through) {
   const calendar = await billSchedule(user, plusDays(from, -60), plusDays(through, 60));
-  return calendar.flatMap((row) => !row.remainingMinor ? [] : row.definition.reminderOffsets.map((offset) => {
+  return calendar.flatMap((row) => !row.remainingMinor || row.definition.archivedAt ? [] : row.definition.reminderOffsets.map((offset) => {
     const day = plusDays(row.due, offset);
     return {
       key: "bill:" + row.bill + ":" + row.due + ":" + offset, day, at: +dateStart(day) + nineAm,

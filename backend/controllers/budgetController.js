@@ -7,14 +7,16 @@ import { dateKey, dateStart, endpoint, httpError, major, plusDays, toMinor } fro
 
 export const createBudget = endpoint(async (req, res) => {
   const { category, limitAmount, month, year } = req.body;
-  const currency = req.user.currency || "USD";
+  const key = { user: req.userId, category: requireId(category), month, year };
+  const existing = Number.isInteger(month) && Number.isInteger(year) ? await Budget.findOne(key).select("currency").lean() : null;
+  const currency = existing?.currency || req.user.currency || "USD";
   const minor = toMinor(limitAmount, currency);
   if (!Number.isSafeInteger(minor) || minor <= 0 || !Number.isInteger(month) || month < 1 || month > 12 ||
     !Number.isInteger(year) || year < 1900 || year > 2199 ||
     !await Category.exists({ _id: requireId(category), user: req.userId, type: "expense" })) {
     throw httpError(400, "Choose a valid budget month, category and amount.");
   }
-  const budget = await Budget.findOneAndUpdate({ user: req.userId, category, month, year },
+  const budget = await Budget.findOneAndUpdate(key,
     { limitAmount: major(minor, currency), currency }, { new: true, upsert: true }).populate("category");
   res.status(201).json({ budget });
 });
@@ -46,6 +48,7 @@ export const getBudgets = endpoint(async (req, res) => {
       .reduce((sum, key) => sum + (forecastValue?.byCategory[key] || 0), 0) : 0;
     return { ...budget, currency, spent: major(spentMinor, currency), remaining: major(remaining, currency),
       percentUsed: limit > 0 ? Math.min(Math.round(spentMinor / limit * 100), 999) : 0,
+      upcomingCommitment: major(reserve, currency),
       recommendedIncrease: major(Math.max(0, reserve - remaining), currency) };
   });
   res.json({ budgets: results, upcomingBillReserves: forecast.forecasts });

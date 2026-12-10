@@ -16,6 +16,12 @@ const DEFAULT_CATEGORIES = [
   { name: "Bills & Utilities", type: "expense", color: "#ef4444", icon: "file-text" },
   { name: "Entertainment", type: "expense", color: "#6366f1", icon: "film" },
   { name: "Healthcare", type: "expense", color: "#14b8a6", icon: "heart" },
+  { name: "Groceries", type: "expense", color: "#65a30d", icon: "tag" },
+  { name: "Education", type: "expense", color: "#0284c7", icon: "tag" },
+  { name: "Travel", type: "expense", color: "#0d9488", icon: "tag" },
+  { name: "Rent", type: "expense", color: "#7c3aed", icon: "tag" },
+  { name: "Subscriptions", type: "expense", color: "#db2777", icon: "tag" },
+  { name: "Investments", type: "expense", color: "#4f46e5", icon: "trending-up" },
   { name: "Other", type: "expense", color: "#64748b", icon: "more-horizontal" },
 ];
 

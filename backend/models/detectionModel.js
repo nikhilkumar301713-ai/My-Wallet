@@ -17,6 +17,8 @@ const deviceSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, required: true },
   digest: { type: String, required: true, unique: true },
   expiresAt: { type: Date, required: true },
+  pairedAt: Date,
+  lastSeenAt: Date,
 }, { timestamps: true });
 deviceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

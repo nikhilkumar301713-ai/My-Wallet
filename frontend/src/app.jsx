@@ -16,6 +16,7 @@ import Goals from "./pages/Goals.jsx";
 import './finance.css';
 import AIInsights from "./pages/AIInsights.jsx";
 import Settings from "./pages/Settings.jsx";
+import Help from "./pages/Help.jsx";
 
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Bills = lazy(() => import("./pages/Bills.jsx"));
@@ -46,6 +47,7 @@ const App = () => {
         }
       >
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/analytics" element={<Dashboard key="analytics" analytics />} />
         <Route path="/transactions" element={<Transactions />} />
         <Route path="/budgets" element={<Budgets />} />
         <Route path="/goals" element={<Goals />} />
@@ -54,6 +56,8 @@ const App = () => {
         <Route path="/reports" element={<Reports />} />
         <Route path="/ai-insights" element={<AIInsights />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/profile" element={<Settings key="profile" profile />} />
+        <Route path="/help" element={<Help />} />
       </Route>
     </Routes>
   );

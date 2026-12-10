@@ -1,7 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Download, Printer, Share2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, PiggyBank, Download, Printer, Share2 } from "lucide-react";
 import axios from "../utils/axiosInstance.js";
 import { downloadFile, errorMessage, formatMoney, indiaDay } from "../utils/finance.js";
+
+import { Empty, Metric, PageHeading, Panel, Status } from "../components/Design.jsx";
+import { WalletDonut, WalletTrend } from "../components/WalletCharts.jsx";
+import { trendBins } from "../utils/dashboardData.js";
+import { displayDate, rateFor, prettyName } from "../utils/presentation.js";
 
 const StatementTrend = lazy(() => import("../components/StatementTrend.jsx"));
 const periods = ["daily", "weekly", "monthly", "quarterly", "yearly", "custom"];
@@ -28,6 +33,7 @@ export default function Reports() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(40);
+  const [selectedCurrency, setSelectedCurrency] = useState("");
   const [trendOpen, setTrendOpen] = useState(false);
 
   useEffect(() => {
@@ -90,25 +96,24 @@ export default function Reports() {
     finally { setBusy(false); }
   }
 
+  const activeTotal = statement?.totals.find((row) => row.currency === selectedCurrency) || statement?.totals[0];
+  const chartRows = statement && activeTotal ? trendBins(statement.transactions, activeTotal.currency, statement.range.start, statement.range.end) : [];
   const set = (name, value) => setFilter((current) => ({ ...current, [name]: value }));
   function transactionRows(rows) {
-    return rows.map((tx) => <tr key={tx.id}><td>{tx.date}</td><td>{tx.type}</td>
+    return rows.map((tx) => <tr key={tx.id}><td>{displayDate(tx.date)}</td><td>{prettyName(tx.type)}</td>
       <td>{tx.category}</td><td>{[tx.merchant, tx.note, tx.reference].filter(Boolean).join(" · ") || "—"}</td>
       <td>{tx.paymentApp || tx.paymentMethod} <small>{tx.status}</small></td>
       <td>{formatMoney(tx.amountMinor, tx.currency)}</td></tr>);
   }
 
   return <div className="wallet-finance wallet-statement">
-    <header className="wallet-finance-header">
-      <div><h1>Reports & statements</h1>
-        <p>Personal wallet records only. Your bank issues and verifies its own statements.</p></div>
-      <div className="wallet-actions no-print">
+    <PageHeading title="Reports & statements" description="Review personal wallet records by period. For a bank-verified statement, use your bank’s own records."
+      actions={<div className="wallet-actions no-print">
         <button disabled={!statement || loading || busy} className="wallet-primary" onClick={() => exportFile("pdf")}><Download size={16} /> PDF</button>
         <button disabled={!statement || loading || busy} onClick={() => exportFile("csv")}><Download size={16} /> CSV</button>
         <button disabled={!statement || loading || busy} onClick={() => exportFile("pdf", "share")}><Share2 size={16} /> Share PDF</button>
         <button disabled={!statement || loading || busy} onClick={() => window.print()}><Printer size={16} /> Print</button>
-      </div>
-    </header>
+      </div>} />
     <section className="wallet-panel wallet-fields no-print" aria-label="Statement range">
       <label>Period<select value={filter.period} onChange={(e) => set("period", e.target.value)}>
         {periods.map((period) => <option key={period}>{period}</option>)}
@@ -121,21 +126,44 @@ export default function Reports() {
     {error && <p className="wallet-error no-print" role="alert">{error}</p>}
     {loading && <p role="status">Loading statement…</p>}
     {statement && !loading && <>
+      {activeTotal && <div className="metrics-grid">
+        <Metric label="Recorded income" value={formatMoney(activeTotal.incomeMinor, activeTotal.currency)} icon={ArrowDownLeft} tone="positive" />
+        <Metric label="Recorded expenses" value={formatMoney(activeTotal.expenseMinor, activeTotal.currency)} icon={ArrowUpRight} tone="negative" />
+        <Metric label="Net savings" value={formatMoney(activeTotal.savingsMinor, activeTotal.currency)} icon={PiggyBank} />
+        <Metric label="Savings rate" value={rateFor(activeTotal) === null ? "—" : rateFor(activeTotal) + "%"} icon={CircleDollarSign}
+          detail={activeTotal.incomeMinor > 0 ? "Share of recorded income" : "Requires recorded income"} />
+      </div>}
       <section className="wallet-panel">
-        <h2>{statement.range.start} to {statement.range.end}</h2>
+        <div className="wallet-finance-header"><h2>{displayDate(statement.range.start)} to {displayDate(statement.range.end)}</h2>
+          {statement.totals.length > 1 && <label className="field-label">Chart currency<select value={activeTotal.currency}
+            onChange={(event) => setSelectedCurrency(event.target.value)}>
+            {statement.totals.map((row) => <option key={row.currency}>{row.currency}</option>)}
+          </select></label>}</div>
         <p>{statement.transactionCount} recorded transactions · Asia/Kolkata</p>
         {statement.totals.length ? <div className="wallet-table"><table><thead><tr>
-          <th>Currency</th><th>Income</th><th>Expenses</th><th>Savings</th>
+          <th>Currency</th><th>Income</th><th>Expenses</th><th>Net savings</th><th>Savings rate</th>
         </tr></thead><tbody>{statement.totals.map((row) => <tr key={row.currency}><td>{row.currency}</td>
           {[row.incomeMinor, row.expenseMinor, row.savingsMinor].map((item, i) => <td key={i}>{formatMoney(item, row.currency)}</td>)}
+          <td>{rateFor(row) === null ? "—" : rateFor(row) + "%"}</td>
         </tr>)}</tbody></table></div> : <p>No transactions in this date range.</p>}
       </section>
-      {statement.totals.map((row) => <div className="wallet-panel wallet-columns" key={row.currency}>
-        <Breakdown title={"Category spending · " + row.currency} rows={row.categories} currency={row.currency} />
-        <Breakdown title={"Payment apps · " + row.currency} rows={row.apps} currency={row.currency} />
-      </div>)}
+      {activeTotal && <>
+        <div className="wallet-columns dashboard-charts">
+          <Panel title="Recorded income and expenses" description={activeTotal.currency}>
+            <WalletTrend rows={chartRows} currency={activeTotal.currency}
+              hasData={statement.transactions.some((item) => item.currency === activeTotal.currency)} discreet />
+          </Panel>
+          <Panel title="Category spending" description={activeTotal.currency}>
+            <WalletDonut items={activeTotal.categories} currency={activeTotal.currency} />
+          </Panel>
+        </div>
+        <Panel title="Payment application breakdown" description={"Recorded expenses · " + activeTotal.currency}>
+          {activeTotal.apps.length ? <Breakdown title="Expenses by source" rows={activeTotal.apps} currency={activeTotal.currency} /> :
+            <Empty title="No expenses in this period" />}
+        </Panel>
+      </>}
       <div className="wallet-columns">
-        <section className="wallet-panel"><h2>AI insights</h2><ul>{statement.insights.map(line)}</ul></section>
+        <section className="wallet-panel"><h2>Financial insights</h2><ul className="insight-list">{statement.insights.map(line)}</ul></section>
         <section className="wallet-panel"><h2>Budget performance</h2><p>Recorded spending in the selected period against full monthly category limits.</p>
           {statement.performance.length ? <div className="wallet-table"><table><thead><tr>
             <th>Month</th><th>Category</th><th>Spent</th><th>Limit</th>
@@ -144,11 +172,11 @@ export default function Reports() {
           </tr>)}</tbody></table></div> : <p>No budgets in this period.</p>}
         </section>
       </div>
-      <section className="wallet-panel"><h2>Bills & subscriptions</h2>
+      <section className="wallet-panel"><h2>Upcoming bills & payment history</h2><p>Scheduled and paid bills in the statement period.</p>
         {statement.bills.length ? <div className="wallet-table"><table><thead><tr><th>Date</th><th>Bill</th>
           <th>Status</th><th>Expected</th><th>Paid</th><th>Remaining</th>
         </tr></thead><tbody>{statement.bills.map((row, i) => <tr key={i}><td>{row.date}</td><td>{row.name}</td>
-          <td>{row.status}</td><td>{formatMoney(row.expectedMinor, row.currency)}</td>
+          <td><Status tone={row.status === "paid" ? "positive" : row.status === "overdue" ? "negative" : "neutral"}>{prettyName(row.status)}</Status></td><td>{formatMoney(row.expectedMinor, row.currency)}</td>
           <td>{formatMoney(row.paidMinor, row.currency)}</td><td>{formatMoney(row.remainingMinor, row.currency)}</td>
         </tr>)}</tbody></table></div> : <p>No bills due in this period.</p>}
       </section>

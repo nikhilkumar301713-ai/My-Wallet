@@ -1,0 +1,93 @@
+[
+  [
+    "Food & Dining",
+    "Zomato,Swiggy,Behrouz,Third Wave Coffee,Haldiram,Wow Momo,Meghana Foods,Barbeque Nation,Indian Coffee House,Chai Point",
+    "meal delivery|restaurant dinner|cafe snack|biryani takeaway|food order|dining bill",
+    150,
+    1800
+  ],
+  [
+    "Groceries",
+    "BigBasket,Blinkit,Zepto,DMart,More Supermarket,Star Bazaar,JioMart,Reliance Smart,Spencer Retail,Namdhari Fresh",
+    "grocery basket|fresh vegetables|milk and eggs|supermarket essentials|vegetable order|weekly groceries",
+    160,
+    3600
+  ],
+  [
+    "Shopping",
+    "Amazon,Flipkart,Myntra,Ajio,Nykaa,Croma,Tata Cliq,Snapdeal,Lifestyle Stores,Shoppers Stop",
+    "online retail order|clothing and shoes|fashion purchase|electronics accessories|shopping order|new apparel",
+    250,
+    12000
+  ],
+  [
+    "Transportation",
+    "Uber,Ola,Rapido,Namma Yatri,Delhi Metro,Chalo,Quick Ride,Kolkata Metro,Yulu,Bounce",
+    "cab ride|auto fare|commuter bus|metro ticket|local transit|bike taxi",
+    35,
+    950
+  ],
+  [
+    "Bills & Utilities",
+    "Airtel,Jio,BSNL,Tata Power,BESCOM,Mahanagar Gas,DJB,Adani Electricity,Gujarat Gas,Calcutta Electric Supply",
+    "electricity bill|broadband fiber|mobile recharge|water utility|power statement|gas connection",
+    150,
+    5800
+  ],
+  [
+    "Entertainment",
+    "BookMyShow,PVR INOX,Miraj Cinemas,Cinepolis,TicketNew,Paytm Insider,Sunburn,Prithvi Theatre,Wonderla,Imagicaa",
+    "movie tickets|cinema booking|live concert|theatre event|amusement admission|comedy show",
+    180,
+    4900
+  ],
+  [
+    "Healthcare",
+    "Apollo Pharmacy,Tata 1mg,PharmEasy,MedPlus,Netmeds,Lal PathLabs,Max Healthcare,Fortis,Metropolis Lab,Manipal Hospital",
+    "pharmacy medicines|hospital consultation|diagnostic lab|prescription refill|doctor appointment|health checkup",
+    160,
+    8400
+  ],
+  [
+    "Education",
+    "Unacademy,Vedantu,Physics Wallah,upGrad,NPTEL,NIIT,Simplilearn,Great Learning,Internshala Training,Testbook",
+    "tuition fees|course enrollment|exam preparation|online class|training program|study materials",
+    450,
+    15000
+  ],
+  [
+    "Travel",
+    "MakeMyTrip,Goibibo,Cleartrip,IndiGo,Vistara,Air India Express,Yatra,RedBus,Akasa Air,Treebo",
+    "flight reservation|hotel booking|intercity trip|vacation stay|travel tickets|long distance itinerary",
+    800,
+    24000
+  ],
+  [
+    "Rent",
+    "Mango Residency,Lotus Enclave,Indus House,Konkan Heights,Saffron Apartments,Monsoon Realty,Banyan Habitat,Deccan Homes,Coral Property,Neem Estates",
+    "apartment rent|rent installment|flat lease|property rent|monthly tenancy|room rent",
+    4500,
+    36000
+  ],
+  [
+    "Subscriptions",
+    "Netflix,Spotify,Disney Hotstar,Amazon Prime Video,YouTube Premium,Apple Music,Sony LIV,Zee5,Google One,JioSaavn",
+    "monthly subscription|premium plan|annual membership|streaming renewal|recurring software|auto renew",
+    90,
+    3700
+  ],
+  [
+    "Investments",
+    "Zerodha,Groww,Upstox,Kuvera,Coin by Zerodha,ET Money,INDmoney,Paytm Money,Sharekhan,Angel One",
+    "mutual fund sip|equity investment|broker transfer|stock deposit|portfolio funding|index fund contribution",
+    500,
+    37000
+  ],
+  [
+    "Other",
+    "Civic Circle,Nova Exchange,Open Lane,Indigo Desk,Mint Counter,Bridge Point,Blue Kite,Junction Hub,Maple Centre,Common Room",
+    "miscellaneous transfer|personal reimbursement|shared contribution|misc payment|general adjustment|community donation",
+    60,
+    5200
+  ]
+]

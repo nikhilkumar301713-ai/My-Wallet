@@ -1,5 +1,13 @@
 import mongoose from "mongoose";
 
+const correctionSchema = new mongoose.Schema({
+  from: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
+  to: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
+  merchantKey: String,
+  merchant: String,
+  at: { type: Date, required: true },
+});
+
 const transactionSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -8,6 +16,7 @@ const transactionSchema = new mongoose.Schema(
     currency: { type: String, default: "USD" },
     category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
     note: { type: String, default: "" },
+    tags: { type: [String], default: [] },
     date: { type: Date, default: Date.now },
     merchant: String,
     paymentApp: String,
@@ -19,6 +28,17 @@ const transactionSchema = new mongoose.Schema(
     initialEventId: String,
     categoryReview: { type: String, enum: ["pending", "confirmed", "ignored"] },
     categoryConfidence: Number,
+    categorization: {
+      source: String,
+      confidence: String,
+      reason: String,
+      version: String,
+      globalLabel: String,
+      suggestedCategory: { type: mongoose.Schema.Types.ObjectId, ref: "Category" },
+      suggestedLabel: String,
+      applied: Boolean,
+    },
+    categoryCorrections: { type: [correctionSchema], default: undefined },
     autoBillSlot: mongoose.Schema.Types.ObjectId,
     billOccurrence: { type: mongoose.Schema.Types.ObjectId, ref: "BillOccurrence" },
     paymentMethod: { type: String, default: "cash" },
@@ -28,6 +48,9 @@ const transactionSchema = new mongoose.Schema(
 
 transactionSchema.index({ user: 1, date: -1 });
 transactionSchema.index({ user: 1, category: 1 });
+transactionSchema.index({ user: 1, "categoryCorrections.merchantKey": 1 }, {
+  partialFilterExpression: { "categoryCorrections.merchantKey": { $exists: true } },
+});
 
 transactionSchema.index({ user: 1, ingestionKey: 1 }, {
   unique: true, partialFilterExpression: { ingestionKey: { $type: "string" } },
