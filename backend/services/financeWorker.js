@@ -6,8 +6,8 @@ import { statementCsv, statementPdf } from "./statementExport.js";
 import { dateKey, dateStart, plusDays } from "../utils/ledger.js";
 
 const nineAm = 9 * 60 * 60 * 1000;
-export async function reminderSchedule(user, from, through) {
-  const calendar = await billSchedule(user, plusDays(from, -60), plusDays(through, 60));
+export async function reminderSchedule(user, from, through, asOf = new Date()) {
+  const calendar = await billSchedule(user, plusDays(from, -60), plusDays(through, 60), { asOf });
   return calendar.flatMap((row) => !row.remainingMinor || row.definition.archivedAt ? [] : row.definition.reminderOffsets.map((offset) => {
     const day = plusDays(row.due, offset);
     return {
@@ -30,7 +30,7 @@ export async function runFinanceJobs(now = new Date()) {
         const month = latestPeriod.start.slice(0, 7);
         const existing = await MonthlyStatement.exists({ user: user._id, month });
         if (!existing && (!user.createdAt || dateKey(user.createdAt) <= latestPeriod.end)) {
-          const report = await buildStatement(user, latestPeriod);
+          const report = await buildStatement(user, latestPeriod, now);
           const { transactions, ...summary } = report;
           const [pdf, csv] = await Promise.all([statementPdf(report), Promise.resolve(Buffer.from(statementCsv(report)))]);
           const files = pdf.length + csv.length < 8_000_000 ? { pdf, csv } : {};
@@ -47,7 +47,7 @@ export async function runFinanceJobs(now = new Date()) {
             text: "Your " + month + " wallet statement is ready.", statementMonth: month });
         }
       }
-      const reminders = await reminderSchedule(user._id, plusDays(today, -2), today);
+      const reminders = await reminderSchedule(user._id, plusDays(today, -2), today, now);
       for (const item of reminders.filter((item) => item.at <= +now)) {
         await recordNotice(user._id, { key: item.key, kind: "bill", text: item.text });
       }

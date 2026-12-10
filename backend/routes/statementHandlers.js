@@ -2,24 +2,31 @@ import User from "../models/userModel.js";
 import { FinanceNotice, MonthlyStatement } from "../models/financeNoticeModel.js";
 import { buildStatement, statementRange } from "../services/statements.js";
 import { statementCsv, statementPdf } from "../services/statementExport.js";
-import { endpoint, httpError } from "../utils/ledger.js";
+import { CURRENCIES, endpoint, httpError } from "../utils/ledger.js";
 
-const writeExport = (res, format, range, data) => {
-  const filename = "my-wallet-" + range.start + "-to-" + range.end + "." + format;
+function statementCurrency(value) {
+  if (value !== undefined && !CURRENCIES.includes(value)) throw httpError(400, "Invalid statement currency.");
+  return value;
+}
+
+const writeExport = (res, format, range, data, currency) => {
+  const filename = "my-wallet-" + range.start + "-to-" + range.end + (currency ? "-" + currency : "") + "." + format;
   res.set("Cache-Control", "no-store");
   res.attachment(filename).type(format === "pdf" ? "application/pdf" : "text/csv; charset=utf-8").send(data);
 };
 
 export function addStatementRoutes(router, isAuth) {
   router.get("/statement", isAuth, endpoint(async (req, res) =>
-    res.set("Cache-Control", "no-store").json(await buildStatement(req.user, statementRange(req.query)))));
+    res.set("Cache-Control", "no-store").json(await buildStatement(req.user, statementRange(req.query),
+      new Date(), statementCurrency(req.query.currency)))));
   router.get("/statement/:format", isAuth, endpoint(async (req, res) => {
     const { format } = req.params;
     if (!["pdf", "csv"].includes(format)) throw httpError(404, "Export format not supported.");
     const range = statementRange(req.query);
-    const report = await buildStatement(req.user, range);
+    const currency = statementCurrency(req.query.currency);
+    const report = await buildStatement(req.user, range, new Date(), currency);
     const data = format === "pdf" ? await statementPdf(report) : statementCsv(report);
-    writeExport(res, format, range, data);
+    writeExport(res, format, range, data, currency);
   }));
   router.get("/monthly", isAuth, endpoint(async (req, res) => {
     const statements = await MonthlyStatement.find({ user: req.userId }).select("month range summary createdAt")

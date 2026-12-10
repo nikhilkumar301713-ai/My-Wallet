@@ -86,7 +86,9 @@ These are browser screenshots captured with synthetic data. The [Phase 2 screens
 
 Dashboard, Analytics and Reports use the same completed transaction records for a matching date range. In **Transactions**, choose **Completed** to reconcile that list with the other pages, or **Scheduled** to find future entries. A scheduled entry contributes to completed totals when its timestamp arrives. Date filters use India Standard Time.
 
-The web app formats amounts in the transaction's own currency, using Indian digit grouping and the currency's fractional precision. Reports and charts keep currencies separate. CSV exports use machine-readable amounts and an explicit currency code.
+Dashboard, Analytics, Transactions and Reports open in your preferred account currency. A currency you explicitly choose carries across these views and stays selected when you change date ranges, even if its totals are zero. Transactions also offers an **All currencies** list. On-demand statements, charts and PDF/CSV exports use the selected currency. Monthly archive exports retain the currencies in the saved statement.
+
+A linked scheduled payment remains visible in Transactions and reserves room on its bill. It contributes to the bill's paid amount once its timestamp is reached. This also keeps outstanding balances and reminders accurate before settlement.
 
 ## Try personalized categorization
 

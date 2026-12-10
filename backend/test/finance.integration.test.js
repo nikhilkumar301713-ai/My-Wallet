@@ -6,7 +6,8 @@ import mongoose from "mongoose";
 import { app } from "../index.js";
 import User from "../models/userModel.js";
 import Transaction from "../models/transactionModel.js";
-import { runFinanceJobs } from "../services/financeWorker.js";
+import { reminderSchedule, runFinanceJobs } from "../services/financeWorker.js";
+import { billSchedule, forecastBills } from "../services/bills.js";
 import { categorize } from "../services/categorization.js";
 import { paymentApps } from "../services/payments.js";
 import { buildStatement } from "../services/statements.js";
@@ -39,6 +40,9 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   async function member(suffix) {
     return call("/auth/signup", { method: "POST", body: { name: "Test " + suffix,
       email: suffix + "@wallet.example", password: "test-password" } }, 201);
+  }
+  for (const path of ["/auth/signup", "/auth/login", "/auth/forgot-password", "/auth/reset-password"]) {
+    await call(path, { method: "POST", body: { email: [], name: "Fixture", password: "unused-test-value" } }, 400);
   }
   const today = dateKey();
   const [alice, bob] = await Promise.all([member("alice"), member("bob")]);
@@ -268,5 +272,143 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.doesNotMatch(reportCsv.toString(), /Scheduled income|Scheduled expense|Pending expense/);
     const ledgerCsv = await call("/transactions/export?status=scheduled" + filter, options);
     assert.match(ledgerCsv.toString(), /Scheduled income.*scheduled/);
+    const jpy = await call("/reports/statement" + path + "&currency=JPY", options);
+    assert.equal(jpy.totals[0].expenseMinor, 12345);
+    assert.equal(jpy.transactionCount, 1);
+    assert.deepEqual(jpy.availableCurrencies, ["INR", "JPY"]);
+    assert.equal(jpy.performance.length, 0);
+    const kwd = await call("/reports/statement" + path + "&currency=KWD", options);
+    assert.deepEqual(kwd.totals.map((r) => [r.currency, r.incomeMinor, r.expenseMinor]), [["KWD", 0, 0]]);
+    const jpyCsv = await call("/reports/statement/csv" + path + "&currency=JPY", options);
+    assert.match(jpyCsv.toString(), /Recorded JPY expense/);
+    assert.doesNotMatch(jpyCsv.toString(), /Recorded salary|Scheduled expense/);
+    assert.equal((await call("/reports/statement/pdf" + path + "&currency=JPY", options)).subarray(0, 4).toString(), "%PDF");
+    await call("/reports/statement" + path + "&currency=bogus", options, 400);
+    const inrTrend = await call("/reports/trend?months=1&currency=INR", options);
+    assert.equal(inrTrend.trend[0].income, 123456.78);
+    assert.equal(inrTrend.trend[0].expense, 1234.56);
+    const jpyTrend = await call("/reports/trend?months=1&currency=JPY", options);
+    assert.equal(jpyTrend.trend[0].expense, 12345);
+    const exported = await call("/reports/export?year=" + year + "&month=" + month, options);
+    assert.equal(exported.transactions.length, 3);
+  });
+
+  await t.test("bill reservations retain eligible linked payments after the query cutoff", async () => {
+    const owner = await member("reservation-query");
+    const user = new mongoose.Types.ObjectId(owner.user._id);
+    const ownerOptions = { token: owner.token };
+    const scheduledAt = new Date("2025-02-01T00:00:00+05:30");
+    const before = new Date(+scheduledAt - 4 * 60_000);
+    const day = dateKey(scheduledAt);
+    await call("/bills", { ...ownerOptions, method: "POST", body: {
+      name: "Reservation query fixture", merchant: "Reservation query fixture", currency: "INR", category: "Internet",
+      expectedMinor: 75000, startDue: day, recurrence: "once",
+    } }, 201);
+    const { occurrences: [bill] } = await call("/bills?from=" + day + "&through=" + day, ownerOptions);
+    const category = (await call("/user/categories", ownerOptions)).categories.find((row) => row.type === "expense")._id;
+    const common = { user, category, type: "expense", currency: "INR", billOccurrence: bill._id };
+    await Transaction.insertMany([
+      { ...common, amount: 250, amountMinor: 25000, date: scheduledAt, source: "manual" },
+      { ...common, amount: 100, amountMinor: 10000, date: before, source: "notification", paymentStatus: "successful" },
+      ...["failed", "pending", "refunded", "reversed"].map((paymentStatus) =>
+        ({ ...common, amount: 200, amountMinor: 20000, date: before, source: "notification", paymentStatus })),
+      { ...common, amount: 400, amountMinor: 40000, date: before, source: "simulation", paymentStatus: "successful" },
+    ]);
+    const read = async (asOf) => {
+      const [row] = await billSchedule(user, day, day, { asOf, materialize: true });
+      return [row.paidMinor, row.scheduledMinor, row.remainingMinor, row.status];
+    };
+    assert.deepEqual(await read(before), [10000, 25000, 65000, "partially paid"]);
+    assert.deepEqual(await read(new Date(+scheduledAt - 1)), [10000, 25000, 65000, "partially paid"]);
+    assert.deepEqual(await read(scheduledAt), [35000, 0, 40000, "partially paid"]);
+    assert.deepEqual(await read(scheduledAt), [35000, 0, 40000, "partially paid"]);
+  });
+
+  await t.test("only completed linked payments settle bills across views and accounts", async () => {
+    const [owner, other] = await Promise.all([member("bill-cutoff-owner"), member("bill-cutoff-other")]);
+    const ownerId = new mongoose.Types.ObjectId(owner.user._id);
+    const otherId = new mongoose.Types.ObjectId(other.user._id);
+    const options = { token: owner.token };
+    const asOf = new Date();
+    const day = dateKey(asOf);
+    const tomorrow = plusDays(day, 1);
+    const later = new Date(+asOf + 4 * 60_000);
+    const range = { period: "custom", start: day, end: tomorrow };
+    const createBill = (merchant, expectedMinor, token = owner.token) => call("/bills", { token, method: "POST",
+      body: { name: merchant, merchant, expectedMinor, currency: "INR", category: "Internet", startDue: day,
+        recurrence: "once", reminderOffsets: [0] } }, 201);
+    const manualBill = (await createBill("Manual fixture", 100000)).bill;
+    const autoBill = (await createBill("Auto fixture", 49900)).bill;
+    const otherBill = (await createBill("Manual fixture", 100000, other.token)).bill;
+    const otherOptions = { token: other.token };
+    const otherCategory = (await call("/user/categories", otherOptions)).categories.find((row) => row.type === "expense")._id;
+    const otherRows = await call("/bills?from=" + day + "&through=" + tomorrow, otherOptions);
+    const otherOccurrence = otherRows.occurrences.find((row) => row.bill === otherBill._id);
+    const { transaction: otherPayment } = await call("/transactions", { ...otherOptions, method: "POST",
+      body: { amount: 125, date: asOf, currency: "INR", category: otherCategory, type: "expense", merchant: "Manual fixture" } }, 201);
+    await call("/bills/matches/" + otherPayment._id, { ...otherOptions, method: "PUT",
+      body: { occurrence: otherOccurrence._id } });
+    const expense = (await call("/user/categories", options)).categories.find((row) => row.type === "expense")._id;
+    const billRows = () => call("/bills?from=" + day + "&through=" + tomorrow, options);
+    const occurrence = (await billRows()).occurrences.find((row) => row.bill === manualBill._id);
+    const add = async (amount, date) => (await call("/transactions", { ...options, method: "POST",
+      body: { amount, date, currency: "INR", category: expense, type: "expense", merchant: "Manual fixture" } }, 201)).transaction;
+    const link = (row, expected = 200) => call("/bills/matches/" + row._id, { ...options, method: "PUT",
+      body: { occurrence: occurrence._id } }, expected);
+    const past = await add(250, new Date(+asOf - 1));
+    await link(past);
+    await link(past);
+    await link(await add(150, asOf));
+    const scheduled = await add(450, later);
+    await Promise.all([link(scheduled), link(scheduled)]);
+    await link(await add(160, later), 409);
+    const mark = (amount, expected) => call("/bills/occurrences/" + occurrence._id + "/paid", { ...options, method: "PUT",
+      body: { manualPaidMinor: amount } }, expected);
+    await mark(15001, 409);
+    await mark(15000, 200);
+    await call("/bills/matches/" + scheduled._id, { token: other.token, method: "PUT",
+      body: { occurrence: occurrence._id } }, 404);
+
+    const device = await call("/payments/devices", { ...options, method: "POST" }, 201);
+    const event = { packageName: Object.keys(paymentApps)[0], status: "successful", observedAt: +later,
+      amountMinor: 49900, merchant: "Auto fixture", eventId: "future-auto-payment-1", reference: "AUTOFIXTURE11" };
+    const submit = (body) => call("/payments/device/events", { token: device.token, method: "POST", body });
+    const first = await submit(event);
+    const repeat = await submit(event);
+    const crossApp = await submit({ ...event, packageName: Object.keys(paymentApps)[1], eventId: "future-auto-payment-2" });
+    assert.equal(first.transaction._id, repeat.transaction._id);
+    assert.equal(first.transaction._id, crossApp.transaction._id);
+    const automatic = (await billRows()).occurrences.find((row) => row.bill === autoBill._id);
+    assert.equal(automatic.status, "unpaid");
+    assert.equal(automatic.scheduledMinor, 49900);
+    const scheduledRows = await call("/transactions?status=scheduled", options);
+    assert.equal(scheduledRows.transactions.filter((row) => row._id === first.transaction._id).length, 1);
+
+    const read = async (time, bill) => (await billSchedule(ownerId, day, tomorrow, { asOf: time }))
+      .find((row) => String(row.bill) === bill._id);
+    const before = await read(new Date(+asOf - 1), manualBill);
+    assert.equal(before.paidMinor, 40000);
+    assert.equal(before.remainingMinor, 60000);
+    const atCutoff = await read(asOf, manualBill);
+    assert.equal(atCutoff.status, "partially paid");
+    assert.equal(atCutoff.paidMinor, 55000);
+    assert.equal(atCutoff.remainingMinor, 45000);
+    assert.equal((await read(new Date(+later - 1), autoBill)).paidMinor, 0);
+    assert.equal((await read(later, autoBill)).paidMinor, 49900);
+    assert.equal((await read(later, manualBill)).paidMinor, 100000);
+    assert.equal((await read(later, manualBill)).status, "paid");
+
+    const beforeForecast = await forecastBills(ownerId, day, tomorrow, asOf);
+    assert.equal(beforeForecast.forecasts[0].remainingMinor, 94900);
+    assert.equal((await forecastBills(ownerId, day, tomorrow, later)).forecasts[0].remainingMinor, 0);
+    assert.equal((await reminderSchedule(ownerId, day, tomorrow, asOf)).length, 2);
+    assert.equal((await reminderSchedule(ownerId, day, tomorrow, later)).length, 0);
+    const beforeReport = await buildStatement({ _id: ownerId, currency: "INR" }, range, asOf);
+    assert.equal(beforeReport.bills.find((row) => row.name === "Auto fixture").paidMinor, 0);
+    assert.ok(!beforeReport.transactions.some((row) => row.id === first.transaction._id));
+    const afterReport = await buildStatement({ _id: ownerId, currency: "INR" }, range, later);
+    assert.equal(afterReport.bills.find((row) => row.name === "Auto fixture").paidMinor, 49900);
+    assert.equal(afterReport.transactions.filter((row) => row.id === first.transaction._id).length, 1);
+    assert.deepEqual((await billSchedule(otherId, day, tomorrow, { asOf: later })).map((row) => row.paidMinor), [12500]);
   });
 });

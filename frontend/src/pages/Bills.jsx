@@ -97,6 +97,7 @@ function OccurrenceRow({ row, save, busy }) {
     {row.overdue && row.status === "partially paid" && <Status tone="negative">Overdue</Status>}
     <small>{displayDate(row.due)} · {row.definition.category}{row.definition.archivedAt ? " · Schedule removed" : ""}</small>
     <p>{formatMoney(row.paidMinor, row.currency)} paid · {formatMoney(row.remainingMinor, row.currency)} outstanding</p>
+    {row.scheduledMinor > 0 && <p>{formatMoney(row.scheduledMinor, row.currency)} in linked scheduled payments</p>}
     {row.paidMinor > 0 && <small>{[
       row.manualPaidMinor > 0 && formatMoney(row.manualPaidMinor, row.currency) + " recorded manually",
       row.paidMinor > row.manualPaidMinor && formatMoney(row.paidMinor - row.manualPaidMinor, row.currency) + " from linked transactions",

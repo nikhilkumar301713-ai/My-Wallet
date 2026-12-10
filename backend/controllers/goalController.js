@@ -57,7 +57,7 @@ export const updateGoal = async (req, res) => {
     const goal = await Goal.findOneAndUpdate(
       { _id: req.params.id, user: req.userId },
       req.body,
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!goal) return res.status(404).json({ message: "Goal not found." });
     res.status(200).json({ goal });

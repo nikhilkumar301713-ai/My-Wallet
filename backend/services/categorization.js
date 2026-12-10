@@ -38,7 +38,7 @@ async function categoryFor(user, name, persist = true) {
   const identity = { _id, user, type: "expense" };
   try {
     return await Category.findOneAndUpdate(identity, { $setOnInsert: { name, isDefault: true, color: "#64748b" } },
-      { upsert: true, new: true }).lean();
+      { upsert: true, returnDocument: "after" }).lean();
   } catch (error) {
     if (error.code === 11000) {
       const concurrent = await Category.findOne(identity).lean();

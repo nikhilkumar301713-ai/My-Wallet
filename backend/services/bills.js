@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { Bill, Occurrence, billCategories, intervals } from "../models/billModel.js";
 import Transaction from "../models/transactionModel.js";
-import { CURRENCIES, DAY, dateKey, dateStart, httpError, isDay, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
+import { CURRENCIES, DAY, completedLedger, dateKey, eligibleLedgerPayments, httpError, incompletePaymentStatuses, isDay, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
 
 const monthSteps = { monthly: 1, quarterly: 3, annual: 12 };
 
@@ -49,7 +49,7 @@ export function billInput(body) {
     reminderOffsets: [...new Set(reminderOffsets)].sort((a, b) => a - b) };
 }
 
-export async function billSchedule(user, from, through, { materialize = false } = {}) {
+export async function billSchedule(user, from, through, { materialize = false, asOf = new Date() } = {}) {
   const [bills, stored] = await Promise.all([
     Bill.find({ user }).lean(),
     Occurrence.find({ user, due: { $gte: from, $lte: through }, voided: false }).lean(),
@@ -71,41 +71,52 @@ export async function billSchedule(user, from, through, { materialize = false } 
   if (materialize && pending.length) {
     try { await Occurrence.bulkWrite(pending, { ordered: false }); }
     catch (error) { if (error.code !== 11000 || error.writeErrors?.some((item) => item.code !== 11000)) throw error; }
-    return billSchedule(user, from, through);
+    return billSchedule(user, from, through, { asOf });
   }
   const billsById = new Map(bills.map((bill) => [String(bill._id), bill]));
-  const linked = await Transaction.find({ user, billOccurrence: { $in: stored.map((row) => row._id) },
-    source: { $ne: "simulation" }, type: "expense" }).select("billOccurrence amount amountMinor currency").lean();
-  const totals = new Map();
+  const storedById = new Map(stored.map((row) => [String(row._id), row]));
+  const linked = await Transaction.find({ user, ...eligibleLedgerPayments(), type: "expense",
+    billOccurrence: { $in: stored.map((row) => row._id) } }).select("billOccurrence amount amountMinor currency date").lean();
+  const payments = new Map();
   for (const tx of linked) {
     const key = String(tx.billOccurrence);
-    totals.set(key, (totals.get(key) ?? 0) + (tx.amountMinor ?? toMinor(tx.amount, tx.currency || "USD")));
+    const currency = tx.currency || "USD";
+    if (storedById.get(key)?.currency !== currency) continue;
+    const amount = tx.amountMinor ?? toMinor(tx.amount, currency);
+    const total = payments.get(key) ?? { completed: 0, scheduled: 0 };
+    if (tx.date <= asOf) total.completed += amount;
+    else total.scheduled += amount;
+    payments.set(key, total);
   }
-  const today = dateKey();
+  const today = dateKey(asOf);
   return [...byKey.values()].filter((row) => billsById.has(String(row.bill))).map((row) => {
-    const paidMinor = row.manualPaidMinor + (totals.get(String(row._id)) ?? 0);
+    const linked = payments.get(String(row._id));
+    const paidMinor = row.manualPaidMinor + (linked?.completed ?? 0);
+    const scheduledMinor = linked?.scheduled ?? 0;
     const remainingMinor = Math.max(0, row.expectedMinor - paidMinor);
     const overdue = remainingMinor > 0 && row.due < today;
     const status = remainingMinor === 0 ? "paid" : paidMinor > 0 ? "partially paid" : overdue ? "overdue" : "unpaid";
-    return { ...row, definition: billsById.get(String(row.bill)), paidMinor, remainingMinor, overdue, status };
-  }).filter((row) => !row.definition.archivedAt || row.due < dateKey(row.definition.archivedAt) || row.paidMinor > 0)
+    return { ...row, definition: billsById.get(String(row.bill)), paidMinor, scheduledMinor, remainingMinor, overdue, status };
+  }).filter((row) => !row.definition.archivedAt || row.due < dateKey(row.definition.archivedAt) ||
+    row.paidMinor > 0 || row.scheduledMinor > 0)
     .sort((a, b) => a.due.localeCompare(b.due) || a.definition.name.localeCompare(b.definition.name));
 }
 
 export async function paymentCandidates(tx) {
-  if (!tx.merchant || tx.type !== "expense" || tx.source === "simulation") return [];
+  if (!tx.merchant || tx.type !== "expense" || tx.source === "simulation" ||
+    incompletePaymentStatuses.includes(tx.paymentStatus)) return [];
   const merchant = normalizeMerchant(tx.merchant);
   const day = dateKey(tx.date);
   const amount = tx.amountMinor ?? toMinor(tx.amount, tx.currency || "USD");
   const rows = await billSchedule(tx.user, plusDays(day, -10), plusDays(day, 10), { materialize: true });
   return rows.filter((row) => !row.definition.archivedAt && row.definition.merchantKey === merchant && row.currency === tx.currency &&
-    row.remainingMinor > 0 && amount <= row.remainingMinor);
+    amount <= row.remainingMinor - row.scheduledMinor);
 }
 
 export async function autoMatch(tx) {
   if (!tx?._id || tx.billOccurrence || tx.source !== "notification") return;
   const candidates = await paymentCandidates(tx);
-  if (candidates.length !== 1 || candidates[0].remainingMinor !== tx.amountMinor) return;
+  if (candidates.length !== 1 || candidates[0].remainingMinor - candidates[0].scheduledMinor !== tx.amountMinor) return;
   try {
     await Transaction.updateOne({ _id: tx._id, user: tx.user, billOccurrence: null },
       { $set: { billOccurrence: candidates[0]._id, autoBillSlot: candidates[0]._id } });
@@ -158,11 +169,11 @@ export function predictBills(transactions, today = dateKey()) {
 }
 
 export async function getPredictions(user) {
-  const today = dateKey();
+  const asOf = new Date();
+  const today = dateKey(asOf);
   const [bills, transactions] = await Promise.all([
     Bill.find({ user, archivedAt: null }).select("predictionKey merchantKey currency recurrence").lean(),
-    Transaction.find({ user, type: "expense", date: { $gte: dateStart(plusDays(today, -800)),
-      $lt: dateStart(plusDays(today, 1)) }, source: { $ne: "simulation" } })
+    Transaction.find({ user, type: "expense", ...completedLedger(asOf, { start: plusDays(today, -800), end: today }) })
       .select("type merchant note currency amount amountMinor date").lean(),
   ]);
   return predictBills(transactions, today).filter((p) => !bills.some((bill) => bill.predictionKey === p.key ||
@@ -174,8 +185,8 @@ export function requireId(id) {
   return id;
 }
 
-export async function forecastBills(user, from, through) {
-  const rows = await billSchedule(user, from, through);
+export async function forecastBills(user, from, through, asOf = new Date()) {
+  const rows = await billSchedule(user, from, through, { asOf });
   const forecasts = new Map();
   const subscriptions = new Map();
   for (const row of rows) {

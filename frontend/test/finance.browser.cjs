@@ -247,7 +247,7 @@ async function capture(page, name) {
       await chooseRange();
       await assertMetrics();
       if (route === "reports") {
-        assert.equal(await page.getByLabel("Chart currency").inputValue(), "INR");
+        assert.equal(await page.getByLabel("Statement currency").inputValue(), "INR");
         await page.locator("article.metric-card").filter({ hasText: "Net savings" })
           .getByText(money(inr.savingsMinor), { exact: true }).waitFor();
       } else {
@@ -258,11 +258,62 @@ async function capture(page, name) {
     await page.getByRole("row").filter({ hasText: "Checkpoint scheduled" }).getByText("Scheduled", { exact: true }).waitFor();
     await chooseRange();
     await page.getByLabel("Status", { exact: true }).selectOption("completed");
-    await page.getByText(transactions.length + " matching records").waitFor();
+    await page.getByText(transactions.filter((row) => row.currency === "INR").length + " matching records").waitFor();
     assert.equal(await page.getByRole("row").filter({ hasText: "Checkpoint scheduled" }).count(), 0);
     await page.getByRole("row").filter({ hasText: "Checkpoint completed" }).getByText("−" + money(123456)).waitFor();
     const euros = new Intl.NumberFormat("en-IN", { style: "currency", currency: "EUR" }).format(1234.56);
+    await page.getByLabel("Transaction currency").selectOption("");
     await page.getByRole("row").filter({ hasText: "Checkpoint currency" }).getByText("−" + euros).waitFor();
+
+    const currencyCases = [["INR", 123456.78], ["USD", 1234.56], ["EUR", 2345.67], ["JPY", 12345], ["KWD", 12.345]];
+    const currencyAmount = (currency, amount) => new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(amount);
+    const expenseMetric = (currency, amount) =>
+      page.locator("article.metric-card").filter({ hasText: "Recorded expenses" })
+        .getByText(currencyAmount(currency, amount), { exact: true }).waitFor();
+    for (const [index, [preferred, preferredAmount]] of currencyCases.entries()) {
+      const [other, otherAmount] = currencyCases[(index + 1) % currencyCases.length];
+      const populated = "2024-04-" + String(10 + index);
+      const changed = "2024-04-" + String(20 + index);
+      for (const [currency, amount, day] of [[other, otherAmount, populated], [preferred, preferredAmount, changed]]) {
+        await seed("/transactions", "POST", { merchant: "Currency fixture " + currency, type: "expense", currency,
+          category: category("Shopping"), amount, date: day + "T00:00:00.000Z" });
+      }
+      await seed("/user/profile", "PUT", { name: "Avery Demo", currency: preferred });
+      await page.goto(web + "/dashboard");
+      await page.getByLabel("Period", { exact: true }).selectOption("custom");
+      await page.getByLabel("From", { exact: true }).fill(populated);
+      await page.getByLabel("Through", { exact: true }).fill(populated);
+      await page.getByLabel("Dashboard currency").getByRole("option", { name: other, exact: true }).waitFor({ state: "attached" });
+      assert.equal(await page.getByLabel("Dashboard currency").inputValue(), preferred);
+      await expenseMetric(preferred, 0);
+
+      await page.getByRole("link", { name: "Reports & statements" }).click();
+      await page.getByLabel("Period", { exact: true }).selectOption("daily");
+      await page.getByLabel("Date in period").fill(populated);
+      const statementCurrency = page.getByLabel("Statement currency");
+      await statementCurrency.getByRole("option", { name: other, exact: true }).waitFor({ state: "attached" });
+      assert.equal(await statementCurrency.inputValue(), preferred);
+      await expenseMetric(preferred, 0);
+      await statementCurrency.selectOption(other);
+      await expenseMetric(other, otherAmount);
+      const scopedDownload = page.waitForEvent("download");
+      await page.getByRole("button", { name: "CSV", exact: true }).click();
+      assert.ok((await scopedDownload).suggestedFilename().endsWith("-" + other + ".csv"));
+
+      await page.getByLabel("Date in period").fill(changed);
+      await expenseMetric(other, 0);
+      assert.equal(await statementCurrency.inputValue(), other);
+      await page.getByRole("link", { name: "Analytics", exact: true }).click();
+      await page.getByLabel("Period", { exact: true }).selectOption("custom");
+      await page.getByLabel("From", { exact: true }).fill(changed);
+      await page.getByLabel("Through", { exact: true }).fill(changed);
+      await expenseMetric(other, 0);
+      assert.equal(await page.getByLabel("Dashboard currency").inputValue(), other);
+      await page.getByRole("link", { name: "Transactions", exact: true }).click();
+      assert.equal(await page.getByLabel("Transaction currency").inputValue(), other);
+    }
+    await seed("/user/profile", "PUT", { name: "Avery Demo", currency: "INR" });
+    await page.reload();
 
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
     await page.getByRole("link", { name: "Analytics", exact: true }).click();
@@ -280,7 +331,7 @@ async function capture(page, name) {
     await page.getByRole("dialog").getByRole("link", { name: "Help" }).click();
     await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD.");
   } catch (error) {
     if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
     throw error;

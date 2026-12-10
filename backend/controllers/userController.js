@@ -2,12 +2,14 @@ import bcrypt from "bcryptjs";
 import User from "../models/userModel.js";
 import Category from "../models/categoryModel.js";
 import { uploadToCloudinary } from "../configs/cloudinary.js";
+import { CURRENCIES } from "../utils/ledger.js";
 
 export const updateProfile = async (req, res) => {
   try {
     const { name, currency } = req.body;
     const updates = {};
     if (name) updates.name = name;
+    if (currency && !CURRENCIES.includes(currency)) return res.status(400).json({ message: "Invalid account currency." });
     if (currency) updates.currency = currency;
 
     if (req.file) {
@@ -15,7 +17,7 @@ export const updateProfile = async (req, res) => {
       updates.profileImage = result.secure_url;
     }
 
-    const user = await User.findByIdAndUpdate(req.userId, updates, { new: true }).select(
+    const user = await User.findByIdAndUpdate(req.userId, updates, { returnDocument: "after" }).select(
       "-password"
     );
     res.status(200).json({ user });
@@ -30,7 +32,7 @@ export const toggleDarkMode = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.userId,
       { darkMode },
-      { new: true }
+      { returnDocument: "after" }
     ).select("-password");
     res.status(200).json({ user });
   } catch (error) {

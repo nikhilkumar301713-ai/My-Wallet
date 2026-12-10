@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { useSelector } from "react-redux";
 import { ArrowDownLeft, ArrowUpRight, CalendarDays, Eye, EyeOff, List, PiggyBank, Plus, Sparkles } from "lucide-react";
 import useWalletData from "../customHooks/useWalletData.js";
 import { Empty, Metric, PageHeading, Panel, Progress, Status } from "../components/Design.jsx";
@@ -15,13 +14,10 @@ const zero = { incomeMinor: 0, expenseMinor: 0, savingsMinor: 0, categories: [],
 const chartLink = (to, label) => <Link className="panel-link" to={to}>{label} <span aria-hidden="true">→</span></Link>;
 
 export default function Dashboard({ analytics = false }) {
-  const { openEntry, revision } = useOutletContext();
-  const user = useSelector((state) => state.user.currentUser);
-  const preferred = user?.currency || "INR";
+  const { openEntry, revision, currency, preferredCurrency: preferred, setCurrency } = useOutletContext();
   const today = indiaDay();
   const [preset, setPreset] = useState("month");
   const [custom, setCustom] = useState({ start: today.slice(0, 7) + "-01", end: today });
-  const [selected, setSelected] = useState("");
   const [masked, setMasked] = useState(() => localStorage.getItem("wallet-hide-balances") === "true");
   const range = dashboardRange(preset, custom, today);
   const statement = useWalletData(statementPath(range), revision, 45_000);
@@ -29,12 +25,10 @@ export default function Dashboard({ analytics = false }) {
   const budgets = useWalletData(analytics ? null : "/budgets?month=" + Number(today.slice(5, 7)) + "&year=" + today.slice(0, 4), revision, 60_000);
   const bills = useWalletData(analytics ? null : "/bills?from=" + today + "&through=" + offsetDays(today, 30), revision, 60_000);
   const goals = useWalletData(analytics ? null : "/goals", revision, 60_000);
-  const codes = [...new Set([preferred, ...(statement.data?.totals || []).map((item) => item.currency),
+  const codes = [...new Set([preferred, currency, ...(statement.data?.totals || []).map((item) => item.currency),
     ...(budgets.data?.budgets || []).map((item) => item.currency),
     ...(bills.data?.occurrences || []).map((item) => item.currency),
     ...(goals.data?.goals || []).map((goal) => goal.currency || preferred)].filter(Boolean))];
-  const currency = selected && codes.includes(selected) ? selected : statement.data?.totals.some((item) => item.currency === preferred) ?
-    preferred : statement.data?.totals[0]?.currency || preferred;
   const allRows = statement.data?.transactions || [];
   const rows = allRows.filter((row) => row.currency === currency);
   const data = statement.data?.totals.find((item) => item.currency === currency) || zero;
@@ -84,7 +78,7 @@ export default function Dashboard({ analytics = false }) {
               onClick={() => { localStorage.setItem("wallet-hide-balances", String(!masked)); setMasked(!masked); }}>
               {masked ? <Eye size={15} /> : <EyeOff size={15} />}</button>
             {codes.length > 1 && <select aria-label="Dashboard currency" className="hero-currency" value={currency}
-              onChange={(event) => setSelected(event.target.value)}>{codes.map((code) => <option key={code}>{code}</option>)}</select>}
+              onChange={(event) => setCurrency(event.target.value)}>{codes.map((code) => <option key={code}>{code}</option>)}</select>}
           </div>
           <div className="hero-total">{money(data.savingsMinor)}</div>
           <p>Recorded income less recorded expenses · {currency}</p>
@@ -99,7 +93,7 @@ export default function Dashboard({ analytics = false }) {
         <Metric label="Recorded expenses" value={money(data.expenseMinor)} detail={changeDetail(data.expenseMinor, past?.expenseMinor)} tone="negative" icon={ArrowUpRight} />
         <Metric label="Savings rate" value={masked ? "••••" : latest === null ? "—" : latest + "%"}
           detail={latest === null ? "Requires recorded income" : "Net cash flow as a share of income"} icon={PiggyBank} />
-        <Metric label="Transactions" value={statement.data.transactionCount.toLocaleString("en-IN")} detail="Recorded across all currencies" icon={List} />
+        <Metric label="Transactions" value={rows.length.toLocaleString("en-IN")} detail={"Recorded in " + currency} icon={List} />
       </div>
       <div className="wallet-columns dashboard-charts">
         <Panel title="Income vs expense" description={"Recorded activity · " + currency}>

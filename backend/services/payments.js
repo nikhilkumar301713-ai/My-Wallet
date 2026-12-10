@@ -73,7 +73,7 @@ export async function ingestPayment(user, payment) {
   let detection;
   try {
     detection = await Detection.findOneAndUpdate({ user, eventId }, { $setOnInsert: data },
-      { upsert: true, new: true });
+      { upsert: true, returnDocument: "after" });
   } catch (error) {
     if (error.code !== 11000) throw error;
     detection = await Detection.findOne({ user, eventId });
@@ -96,7 +96,7 @@ export async function reviewCategory(user, transactionId, action, categoryId) {
     if (correction) update.$push = { categoryCorrections: correction };
   }
   const transaction = await Transaction.findOneAndUpdate(
-    { ...filter, category: current.category }, update, { new: true }
+    { ...filter, category: current.category }, update, { returnDocument: "after" }
   ).populate("category");
   if (!transaction) throw httpError(409, "This payment changed. Reload and try again.");
   return transaction;

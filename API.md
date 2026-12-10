@@ -15,7 +15,7 @@ All routes below are relative to `/api`. Web endpoints use the existing session 
 | GET /reports/notifications | Latest bill and statement notices |
 | PUT /reports/notifications/read | Mark the current user's notices read |
 
-The statement uses `period=daily|weekly|monthly|quarterly|yearly|custom`. Supply `anchor=YYYY-MM-DD` for named periods or `start` and `end` for custom. Both custom dates are inclusive in India Standard Time. The JSON API uses integer minor units for money and attaches a currency code.
+The statement uses `period=daily|weekly|monthly|quarterly|yearly|custom`. Supply `anchor=YYYY-MM-DD` for named periods or `start` and `end` for custom. Both custom dates are inclusive in India Standard Time. Pass `currency=INR` or another supported code to scope the JSON, PDF or CSV statement to that currency. The JSON contains `availableCurrencies` for the selected period and uses integer minor units. Omitting the filter returns separate totals for all currencies. `GET /reports/trend` accepts the same currency filter for completed activity in that currency.
 
 ## Payment capture
 
@@ -47,5 +47,7 @@ Events carry `eventId`, `packageName`, `observedAt` (UTC milliseconds), `status`
 | PUT /bills/occurrences/:id/paid | Set the manual contribution with `manualPaidMinor` |
 | GET /bills/matches/:id | Inspect possible bill matches for a transaction |
 | PUT /bills/matches/:id | Confirm the selected `occurrence` |
+
+Bill occurrences include `paidMinor` for manual contributions and completed linked payments, `scheduledMinor` for eligible linked payments with a future timestamp, and `remainingMinor` for the balance still unpaid. Reserved scheduled amounts reduce what can be linked or recorded manually. They move into `paidMinor` when their timestamp is reached.
 
 A bill has `name`, `merchant`, `category`, `currency`, `expectedMinor`, `startDue`, `recurrence`, `customDays` for custom schedules and `reminderOffsets`. List queries use optional inclusive `from` and `through` dates. The expense forecast uses up to 12 weeks of ledger history. The baseline is the historical average of variable expenses after excluding allocated bills and recognized recurring merchants. The 30-day total adds the outstanding scheduled bills. When variable history covers fewer than four spending weeks, the forecast returns scheduled costs and omits a variable estimate.

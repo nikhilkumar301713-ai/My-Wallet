@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useSelector } from "react-redux";
+import { useOutletContext } from "react-router-dom";
 import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, PiggyBank, Download, Printer, Share2 } from "lucide-react";
 import axios from "../utils/axiosInstance.js";
 import { downloadFile, errorMessage, formatMoney, indiaDay } from "../utils/finance.js";
@@ -27,7 +27,7 @@ function Breakdown({ title, rows, currency }) {
 }
 
 export default function Reports() {
-  const preferred = useSelector((state) => state.user.currentUser?.currency);
+  const { currency, preferredCurrency, setCurrency } = useOutletContext();
   const [filter, setFilter] = useState(() => ({ period: "monthly", anchor: indiaDay(), start: indiaDay(), end: indiaDay() }));
   const [statement, setStatement] = useState(null);
   const [archive, setArchive] = useState({ statements: [], preferences: null });
@@ -35,7 +35,6 @@ export default function Reports() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(40);
-  const [selectedCurrency, setSelectedCurrency] = useState("");
   const [trendOpen, setTrendOpen] = useState(false);
 
   useEffect(() => {
@@ -43,14 +42,14 @@ export default function Reports() {
     setLoading(true);
     setCount(40);
     setError("");
-    const refresh = (initial = false) => axios.get("/reports/statement", { params: filter, signal: controller.signal })
+    const refresh = (initial = false) => axios.get("/reports/statement", { params: { ...filter, currency }, signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setStatement(data); })
       .catch((err) => { if (initial && !controller.signal.aborted) { setStatement(null); setError(errorMessage(err)); } })
       .finally(() => { if (initial && !controller.signal.aborted) setLoading(false); });
     refresh(true);
     const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
     return () => { clearInterval(timer); controller.abort(); };
-  }, [filter]);
+  }, [filter, currency]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,8 +66,8 @@ export default function Reports() {
     setError("");
     try {
       const path = month ? "/reports/monthly/" + month + "/" + format : "/reports/statement/" + format;
-      const { data } = await axios.get(path, { params: month ? undefined : filter, responseType: "blob" });
-      const suffix = month || (statement.range.start + "-to-" + statement.range.end);
+      const { data } = await axios.get(path, { params: month ? undefined : { ...filter, currency }, responseType: "blob" });
+      const suffix = month || (statement.range.start + "-to-" + statement.range.end + "-" + currency);
       const name = "my-wallet-" + suffix + "." + format;
       if (action === "share") {
         const file = new File([data], name, { type: "application/pdf" });
@@ -98,7 +97,8 @@ export default function Reports() {
     finally { setBusy(false); }
   }
 
-  const activeTotal = statement?.totals.find((row) => row.currency === (selectedCurrency || preferred)) || statement?.totals[0];
+  const codes = [...new Set([preferredCurrency, currency, ...(statement?.availableCurrencies ?? [])])];
+  const activeTotal = statement?.totals.find((row) => row.currency === currency);
   const chartRows = statement && activeTotal ? trendBins(statement.transactions, activeTotal.currency, statement.range.start, statement.range.end) : [];
   const set = (name, value) => setFilter((current) => ({ ...current, [name]: value }));
   function transactionRows(rows) {
@@ -120,6 +120,10 @@ export default function Reports() {
       <label>Period<select aria-label="Period" value={filter.period} onChange={(e) => set("period", e.target.value)}>
         {periods.map((period) => <option key={period}>{period}</option>)}
       </select></label>
+      <label>Currency<select aria-label="Statement currency" value={currency}
+        onChange={(event) => setCurrency(event.target.value)}>
+        {codes.map((code) => <option key={code}>{code}</option>)}
+      </select></label>
       {filter.period === "custom" ? <>
         <label>From<input type="date" value={filter.start} max={filter.end} onChange={(e) => set("start", e.target.value)} /></label>
         <label>Through<input type="date" value={filter.end} min={filter.start} onChange={(e) => set("end", e.target.value)} /></label>
@@ -136,11 +140,7 @@ export default function Reports() {
           detail={activeTotal.incomeMinor > 0 ? "Share of recorded income" : "Requires recorded income"} />
       </div>}
       <section className="wallet-panel">
-        <div className="wallet-finance-header"><h2>{displayDate(statement.range.start)} to {displayDate(statement.range.end)}</h2>
-          {statement.totals.length > 1 && <label className="field-label">Chart currency<select aria-label="Chart currency" value={activeTotal.currency}
-            onChange={(event) => setSelectedCurrency(event.target.value)}>
-            {statement.totals.map((row) => <option key={row.currency}>{row.currency}</option>)}
-          </select></label>}</div>
+        <h2>{displayDate(statement.range.start)} to {displayDate(statement.range.end)}</h2>
         <p>{statement.transactionCount} recorded transactions · Asia/Kolkata</p>
         {statement.totals.length ? <div className="wallet-table"><table><thead><tr>
           <th>Currency</th><th>Income</th><th>Expenses</th><th>Net savings</th><th>Savings rate</th>
@@ -193,7 +193,7 @@ export default function Reports() {
     </>}
     <details className="wallet-panel no-print" onToggle={(event) => setTrendOpen(event.currentTarget.open)}>
       <summary>Income vs expense trend</summary>
-      {trendOpen && <Suspense fallback={<p role="status">Loading chart…</p>}><StatementTrend /></Suspense>}
+      {trendOpen && <Suspense fallback={<p role="status">Loading chart…</p>}><StatementTrend currency={currency} /></Suspense>}
     </details>
     <section className="wallet-panel no-print"><h2>Automatic monthly statements</h2>
       {archive.preferences && <div className="wallet-actions">

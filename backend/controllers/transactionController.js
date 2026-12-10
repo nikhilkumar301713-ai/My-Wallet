@@ -173,7 +173,7 @@ export const updateTransaction = endpoint(async (req, res) => {
   const update = { $set: fields };
   if (correction) update.$push = { categoryCorrections: correction };
   const saved = await Transaction.findOneAndUpdate(
-    { _id: transaction._id, user: req.userId, category: transaction.category }, update, { new: true, runValidators: true }
+    { _id: transaction._id, user: req.userId, category: transaction.category }, update, { returnDocument: "after", runValidators: true }
   ).populate("category");
   if (!saved) throw httpError(409, "This transaction changed. Reload and try again.");
   res.json({ transaction: saved });

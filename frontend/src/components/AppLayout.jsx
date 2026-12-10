@@ -1,14 +1,21 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useSelector } from "react-redux";
 import { Ellipsis, Plus } from "lucide-react";
 import Sidebar, { links } from "./Sidebar.jsx";
 import Navbar from "./Navbar.jsx";
 import TransactionEditor from "./TransactionEditor.jsx";
 import Modal from "./Modal.jsx";
+import { supportedCurrencies } from "../utils/finance.js";
 
 const primaryMobile = ["/dashboard", "/transactions", "/bills"];
 export default function AppLayout() {
   const { pathname } = useLocation();
+  const accountCurrency = useSelector((state) => state.user.currentUser?.currency);
+  const preferredCurrency = supportedCurrencies.includes(accountCurrency) ? accountCurrency : "INR";
+  const [selectedCurrency, selectCurrency] = useState("");
+  const currency = selectedCurrency || preferredCurrency;
+  const setCurrency = (code) => selectCurrency(code === preferredCurrency ? "" : code);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("wallet-sidebar") === "collapsed");
   const [more, setMore] = useState(false);
   const [entry, setEntry] = useState(null);
@@ -25,7 +32,7 @@ export default function AppLayout() {
       <Navbar openEntry={openEntry} />
       <main id="wallet-main" className="wallet-main">
         <Suspense fallback={<p className="wallet-panel" role="status">Loading page…</p>}>
-          <Outlet context={{ openEntry, invalidate, revision }} />
+          <Outlet context={{ openEntry, invalidate, revision, currency, preferredCurrency, setCurrency }} />
         </Suspense>
       </main>
     </div>
