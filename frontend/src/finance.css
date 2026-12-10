@@ -1,0 +1,70 @@
+.wallet-finance { --wallet-accent: #087967; --wallet-line: #d9e3e8; --wallet-muted: #526678;
+  color: #152d3e; max-width: 1320px; margin-inline: auto; display: grid; gap: 1rem; min-width: 0; }
+.dark .wallet-finance { color: #e6edf4; --wallet-accent: #58d3bb; --wallet-line: #334357; --wallet-muted: #9fb1c5; }
+.wallet-finance h1 { font-size: clamp(1.6rem, 3vw, 2.35rem); letter-spacing: -.035em; line-height: 1.12; font-weight: 750; }
+.wallet-finance h2 { font-size: 1.14rem; font-weight: 700; margin-bottom: .45rem; }
+.wallet-finance h3 { font-size: 1rem; font-weight: 690; margin-block: .55rem; }
+.wallet-finance p, .wallet-finance small { color: var(--wallet-muted); }
+.wallet-finance p { margin: .45rem 0 .7rem; }
+.wallet-finance small { display: block; font-size: .79rem; }
+.wallet-finance-header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; justify-content: space-between; }
+.wallet-panel { min-width: 0; border: 1px solid var(--wallet-line); background: white; border-radius: .78rem; padding: clamp(.8rem, 2vw, 1.35rem); }
+.dark .wallet-panel { background: #121c29; }
+.wallet-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.wallet-actions, .wallet-fields { display: flex; gap: .55rem .65rem; flex-wrap: wrap; align-items: center; }
+.wallet-fields { align-items: end; }
+.wallet-fields label, .wallet-token label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 660; }
+.wallet-finance button, .wallet-finance input:not([type=checkbox]), .wallet-finance select {
+  border: 1px solid var(--wallet-line); border-radius: .45rem; padding: .42rem .67rem; min-height: 2.3rem; background: transparent; font-size: .88rem; }
+.wallet-finance select option { background: white; color: #152d3e; }
+.wallet-finance button { display: inline-flex; align-items: center; justify-content: center; gap: .42rem; font-weight: 640; }
+.wallet-finance button:hover:not(:disabled), .wallet-finance button[aria-pressed=true] { border-color: var(--wallet-accent); color: var(--wallet-accent); }
+.wallet-finance .wallet-primary { background: #087967; color: white; border-color: #087967; }
+.wallet-finance .wallet-primary:hover:not(:disabled) { background: #096b5c; color: white; }
+.wallet-finance button:disabled { opacity: .45; cursor: default; }
+.wallet-finance input[type=checkbox] { accent-color: #087967; }
+.wallet-table { overflow-x: auto; }
+.wallet-table table { width: 100%; text-align: left; font-size: .85rem; border-collapse: collapse; }
+.wallet-table th, .wallet-table td { padding: .53rem .5rem; border-bottom: 1px solid var(--wallet-line); vertical-align: top; overflow-wrap: anywhere; }
+.wallet-table th { color: var(--wallet-muted); }
+.wallet-table + button { margin-top: .7rem; }
+.wallet-finance .wallet-error { color: #aa242b; padding: .65rem .8rem; border-left: 3px solid currentColor; background: #fff1f1; }
+.dark .wallet-finance .wallet-error { color: #fca5a5; background: #3b2227; }
+.wallet-bar { display: grid; grid-template-columns: minmax(65px, 1fr) minmax(56px, 1.3fr) auto; gap: .5rem; align-items: center; font-size: .84rem; margin-bottom: .5rem; }
+.wallet-bar progress { appearance: none; width: 100%; height: .65rem; border: 0; border-radius: .25rem;
+  overflow: hidden; background: var(--wallet-line); color: var(--wallet-accent); }
+.wallet-bar progress::-webkit-progress-bar { background: var(--wallet-line); }
+.wallet-bar progress::-webkit-progress-value { background: var(--wallet-accent); }
+.wallet-bar progress::-moz-progress-bar { background: var(--wallet-accent); }
+.wallet-list > li { display: flex; gap: .65rem; justify-content: space-between; align-items: center; padding: .6rem 0; border-bottom: 1px solid var(--wallet-line); }
+.wallet-list > li:last-child { border-bottom: 0; }
+.wallet-list svg { display: inline; vertical-align: middle; color: var(--wallet-accent); }
+.wallet-history > li { display: block; }
+.wallet-token { display: flex; align-items: end; gap: .5rem; margin-top: .55rem; }
+.wallet-token label { min-width: 0; flex: 1; }
+.wallet-tag { background: #e4f2ef; color: #075e50; padding: .12rem .35rem; border-radius: .25rem; font-size: .74rem; margin-left: .35rem; font-weight: 700; }
+.wallet-review { border-left: 2px solid var(--wallet-line); padding-left: .65rem; margin-top: .4rem; }
+.wallet-review form { margin-top: .5rem; }
+.wallet-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; text-align: center; }
+.wallet-calendar > span { color: var(--wallet-muted); font-size: .78rem; font-weight: 650; }
+.wallet-calendar > button { display: flex; flex-direction: column; min-height: 3.25rem; padding: .2rem; gap: 0; }
+.wallet-calendar > button.wallet-has-due { background: #e4f2ef; color: #075e50; }
+.wallet-calendar > button.wallet-has-due small { color: inherit; }
+.wallet-inbox { position: relative; }
+.wallet-inbox > button { display: flex; align-items: center; gap: .22rem; font-size: .75rem; padding: .35rem; }
+.wallet-inbox > section { position: absolute; width: min(20rem, 80vw); right: -3.5rem; top: 2.1rem; z-index: 40; box-shadow: 0 1rem 2rem #14293822; }
+.wallet-inbox .wallet-list { max-height: 55vh; overflow-y: auto; }
+.wallet-print-only { display: none; }
+@media (max-width: 720px) { .wallet-columns { grid-template-columns: minmax(0, 1fr); }
+ .wallet-calendar small { font-size: .64rem; } .wallet-finance-header { align-items: flex-start; } }
+@media print {
+  .no-print, body:has(.wallet-statement) aside, body:has(.wallet-statement) footer,
+  body:has(.wallet-statement) .wallet-app-navbar { display: none !important; }
+  .wallet-finance, .dark .wallet-finance { color: #12283b; --wallet-line: #ccd6dc; --wallet-muted: #405367; display: block; }
+  .wallet-finance .wallet-panel, .dark .wallet-finance .wallet-panel { background: white; margin-top: 10pt; }
+  .wallet-print-only { display: table-row-group; }
+  .wallet-table { overflow: visible; }
+  .wallet-table tr { break-inside: avoid; }
+  .wallet-table thead { display: table-header-group; }
+  body:has(.wallet-statement), body:has(.wallet-statement) #root, body:has(.wallet-statement) main { background: white !important; }
+}

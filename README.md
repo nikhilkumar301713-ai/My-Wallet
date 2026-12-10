@@ -1,110 +1,126 @@
-<div align="center">
+# My Wallet
 
-# 💰 MyWallet
+My Wallet tracks expenses, bills, budgets, and savings. This branch adds database-backed statements, an Android companion for payment notifications, and smart bill reminders. The [previously deployed demo](https://my-wallet-5uah.onrender.com/) may show an older version.
 
-### *Track. Budget. Grow.*
+| Feature | What you can do |
+| --- | --- |
+| Reports & statements | Choose a daily, weekly, monthly, quarterly, yearly, or custom range. Export PDF or CSV, print, and configure monthly statements with in-app notifications. |
+| Link payment apps | Pair the Kotlin Android companion, select payment apps, and review detected outgoing INR payments. The app can queue detections offline and retry without duplicating a previously imported event. The web simulator is labeled and has separate totals. |
+| Bills & reminders | Set one-time or recurring bills, use a due-date calendar, record partial payments, review suggested recurring charges and payment matches, and see upcoming costs in forecasts and budgets. |
 
-**A full-stack personal finance management platform with AI-powered insights**
+## Screenshots
 
-![MERN](https://img.shields.io/badge/Stack-MERN-4EA94B?style=for-the-badge&logo=mongodb&logoColor=white)
-![React](https://img.shields.io/badge/Frontend-React-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Node](https://img.shields.io/badge/Backend-Node.js-339933?style=for-the-badge&logo=node.js&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Live-brightgreen?style=for-the-badge)
+These are browser screenshots captured with synthetic data. The payment screenshot shows a labeled simulation.
 
-</div>
+<details open>
+<summary>Reports &amp; statements</summary>
 
-🔗 **Live Website:** https://my-wallet-5uah.onrender.com/
-📦 **GitHub:** https://github.com/nikhilkumar301713-ai/My-Wallet
+![Statement range, totals, charts and bill summaries](docs/screenshots/reports.png)
+</details>
 
----
+<details>
+<summary>Link payment apps</summary>
 
-MyWallet is a full-stack **personal finance management** platform that helps users take control of their money. It combines secure authentication, cloud-based data storage, and interactive dashboards with **AI-powered financial insights**, giving users a clear, real-time picture of their income, expenses, budgets, and savings goals.
+![Android pairing settings, app adapters and a simulated detection](docs/screenshots/payment-apps.png)
+</details>
 
----
+<details>
+<summary>Bills &amp; reminders</summary>
 
-## ✨ Features
+![Bill calendar, partial payment and upcoming expense forecast](docs/screenshots/bills.png)
+</details>
 
-| | Feature | Description |
-|---|---|---|
-| 🔐 | **Authentication** | Secure sign up / login with JWT-based authentication and protected user profiles |
-| ☁️ | **Cloud Storage** | User data and transactions securely stored and synced via MongoDB |
-| 💵 | **Income & Expense Tracking** | Log and manage income and expenses with category-wise transaction tracking |
-| 🎯 | **Budgeting & Savings Goals** | Set budgets and savings goals, and track progress over time |
-| 📊 | **Interactive Dashboards** | Visualize spending and income trends using dynamic charts powered by **Recharts** |
-| 🤖 | **AI-Powered Insights** | Get AI-generated analysis of spending patterns and personalized financial insights |
-| 📄 | **Financial Reports** | Generate reports summarizing financial activity over selected periods |
-| 🌍 | **Multi-Currency Support** | Manage finances across multiple currencies |
-| 🔎 | **Search & Filters** | Quickly find transactions using search and category/date filters |
-| 🌗 | **Dark Mode** | Toggle between light and dark themes for a comfortable viewing experience |
+## Run on Windows
 
----
+1. Install [Git for Windows](https://git-scm.com/download/win), [Node.js](https://nodejs.org/en/download) (22 or newer), and [MongoDB Community Server](https://www.mongodb.com/docs/manual/tutorial/install-mongodb-on-windows/). In the MongoDB MSI installer, leave **Install MongoDB as a Service** selected. Compass is optional. Open a new PowerShell window after installing.
+2. Check the database service. It should show **Running**. If it shows **Stopped**, run `Start-Service MongoDB` in PowerShell opened as Administrator.
 
-## 🧱 Tech Stack
+   ```powershell
+   git --version
+   node --version
+   npm.cmd --version
+   Get-Service MongoDB
+   ```
 
-**🎨 Frontend**
-- ⚛️ React.js (Vite)
-- 🎨 Tailwind CSS
-- 🗃️ Redux Toolkit (state management)
-- 📊 Recharts (data visualization)
-- 🪝 Custom hooks for data fetching
+3. Clone the feature branch. If you already cloned the repository, open its folder and run `git fetch origin` followed by `git switch feature/my-wallet-advanced`.
 
-**⚙️ Backend**
-- 🟢 Node.js + Express.js
-- 🍃 MongoDB (data storage)
-- 🔑 JWT-based authentication
-- ☁️ Cloudinary (file/image storage)
-- ✉️ Nodemailer (email service)
-- 🤖 Gemini AI integration for financial insights
+   ```powershell
+   git clone --branch feature/my-wallet-advanced https://github.com/nikhilkumar301713-ai/My-Wallet.git
+   Set-Location My-Wallet
+   ```
 
-**☁️ Deployment**
-- 🚀 Render (full-stack deployment)
+4. From the repository root, create the local backend configuration and install dependencies. The command generates a private signing secret without printing it. Run the first three lines only when creating a new `backend/.env`. For an existing configuration, keep its secret and check that `MONGODB_URL` points to your intended database.
 
----
+   ```powershell
+   $walletSecret = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+   (Get-Content backend/.env.example -Raw).Replace('JWT_SECRET=', "JWT_SECRET=$walletSecret") | Set-Content -Encoding ascii backend/.env
+   Remove-Variable walletSecret
+   npm.cmd --prefix backend ci
+   npm.cmd --prefix frontend ci
+   ```
 
-## 📂 Project Structure
+   The example uses MongoDB at `127.0.0.1:27017`, the API on port `8000`, and the web app on port `5173`. The core features work without optional third-party API keys. Using `npm.cmd` avoids PowerShell's script execution policy for `npm.ps1`.
+5. In that PowerShell window, start the backend and leave it running.
 
-```
-mywallet/
-├── backend/
-│   ├── configs/          # Mail, Cloudinary, DB, Gemini AI, JWT token setup
-│   ├── controllers/      # AI, auth, budget, goal, report, transaction, user logic
-│   ├── middlewares/      # Auth protection, file upload handling
-│   ├── models/           # Budget, category, goal, transaction, user schemas
-│   ├── routes/           # AI, auth, budget, goal, report, transaction, user routes
-│   ├── uploads/          # Uploaded file storage
-│   ├── utils/            # Currency helpers
-│   └── index.js          # App entry point
-│
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/   # Layout, charts, cards, navbar, sidebar, modals, etc.
-│   │   ├── customHooks/  # Auth, budgets, categories, goals, transactions
-│   │   ├── pages/        # Dashboard, Reports, Budgets, Goals, AI Insights, Auth, Settings
-│   │   ├── redux/        # Budget, goal, theme, transaction, user slices + store
-│   │   ├── utils/        # Axios instance, currency formatting
-│   │   ├── app.jsx
-│   │   └── main.jsx
-│   ├── tailwind.config.js
-│   └── vite.config.js
-│
-└── README.md
-```
+   ```powershell
+   npm.cmd --prefix backend start
+   ```
 
----
+6. Open a second PowerShell window in the same repository folder. Check the backend and start the web app. Keep this window open too.
 
-## 📌 Highlights
+   ```powershell
+   Invoke-RestMethod http://localhost:8000/
+   npm.cmd --prefix frontend run dev -- --port 5173 --strictPort
+   ```
 
-- Built a full-stack **personal finance management** platform with **JWT authentication**, secure user profiles, and MongoDB-based cloud storage.
-- Implemented income/expense tracking, budget management, savings goals, category-wise transaction management, and interactive dashboards using **Recharts**.
-- Integrated **AI-powered financial insights** to analyze spending patterns, along with financial reports, multi-currency support, search/filters, and dark mode.
-- Developed scalable RESTful APIs using **Node.js**, **Express.js**, and **MongoDB**, ensuring efficient data management and seamless frontend-backend integration.
-- Designed a responsive user interface and deployed the full-stack application on **Render**.
+7. Open [http://localhost:5173](http://localhost:5173), create a local account, and sign in. If the API responds but sign-in fails, check that you opened the web app at `localhost:5173` and that `FRONTEND_URL` in `backend/.env` matches it.
 
----
+## Connect a physical Android phone
 
-<div align="center">
+The easiest setup uses a USB data cable and **ADB**, the Android Debug Bridge. The laptop runs the web app, backend, and database. The phone runs a separate app. USB reverse forwarding sends the phone's `127.0.0.1:8000` traffic to port `8000` on the laptop, where the Express API is listening. The companion adds its own `/api` path. Keep the backend running and the cable connected. Production builds expect HTTPS. [Android device setup](https://developer.android.com/studio/run/device) · [ADB documentation](https://developer.android.com/tools/adb)
 
-Made with ❤️ using the MERN stack
+1. Download [Android SDK Platform-Tools for Windows](https://developer.android.com/tools/releases/platform-tools), unzip it, and note the folder containing `adb.exe`. You can install and test an existing APK using Platform-Tools alone. To build the APK yourself, install Android Studio, JDK 17, Android SDK Platform 35, and SDK Build-Tools 35.0.0. Then run the command below from the repository root.
 
-</div>
+   ```powershell
+   Push-Location android
+   .\gradlew.bat :app:assembleDebug
+   Pop-Location
+   Get-Item .\android\app\build\outputs\apk\debug\app-debug.apk
+   ```
+
+2. On your unlocked phone, open **Settings → About phone** and tap **Build number** seven times. Some phones place it under **Software information**. Go back to **Settings**, search for **Developer options**, and switch on **USB debugging**. Connect the data cable and tap **Allow** on the phone when it asks to trust this laptop.
+3. In PowerShell, substitute the actual folder containing `adb.exe` and the actual path to your existing debug APK. If you built the APK above, use the path shown by `Get-Item`.
+
+   ```powershell
+   $adb = 'C:\Android\platform-tools\adb.exe'
+   $apk = 'C:\path\to\My-Wallet-debug.apk'
+   & $adb devices -l
+   ```
+
+   Continue when the phone status is `device`. If it says `unauthorized`, unlock the phone and accept the prompt. If the list is empty, try another USB data cable or port, then check whether your phone maker provides a Windows ADB driver. If more than one device is connected, add `-s YOUR_SERIAL` after `$adb` in each command.
+4. Install the APK and create the USB tunnel.
+
+   ```powershell
+   & $adb install -r $apk
+   & $adb reverse tcp:8000 tcp:8000
+   & $adb reverse --list
+   ```
+
+   Check for `Success` after installation and a port `8000` mapping. If the cable is reconnected or the phone restarts, check the mapping again.
+5. On the laptop, sign in to My Wallet and open **Link payment apps → Create Android device key**. On the phone, open **My Wallet**, enter server URL `http://127.0.0.1:8000`, paste the private device key, and tap **Pair device**. Enter the URL without `/api`. Keep the key out of screenshots and chat.
+6. Select the payment app you plan to test. Tap **Manage notification access** and enable My Wallet in Android's notification-access settings. Also allow **category and bill alerts** on Android 13 or newer. If Android blocks access for a sideloaded build, check the app-info menu for **Allow restricted settings** on your own trusted debug installation. [Notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission) · [Restricted settings](https://support.google.com/android/answer/12623953)
+
+### Test the complete flow
+
+1. **Real detection.** Start with a regular payment you already intend to make in a selected app. Check that the payment app posts an outgoing success notification. Refresh **Link payment apps → Detection history** on the laptop. Look for one real entry, the correct app and amount, and a corresponding expense on **Transactions**. Use the labeled simulator if you only need to practice the workflow.
+2. **Category confirmation.** Open My Wallet's payment alert on the phone. Tap **Change category** and choose a category, or tap **Confirm** to keep the suggestion. Verify the category in the web wallet and confirm that the original expense still appears once.
+3. **Offline sync.** Leave the phone's internet on so the payment app can complete your next intended payment. Remove only My Wallet's USB tunnel with `& $adb reverse --remove tcp:8000`. Check the phone's My Wallet detection history for **waiting for sync**, then restore the tunnel with `& $adb reverse tcp:8000 tcp:8000`. Use **Sync and refresh detection history** or give the background worker time to retry. Verify that the pending payment appears once in the web wallet.
+4. **Bill reminders.** Create a one-time test bill on the web with a due date after today and `0` in **Reminder offsets (days)**. On the paired phone tap **Sync and refresh detection history** while the tunnel is connected. Once synced, disconnect the USB tunnel to test local delivery. The reminder is scheduled for **09:00 India Standard Time** on the due date. Check the phone notification and, after the server's next worker cycle, the web bell. This test bill is a local record and requires no payment.
+5. **Finish.** Restore the USB tunnel if you will keep testing. Use **Disconnect and clear local data** on the phone and revoke the device key in the web app when you are done. On a shared laptop, turn off USB debugging on your phone after testing.
+
+## Known limitations
+
+- Android notification parsing is implemented for the Google Pay India, PhonePe, Paytm, and BHIM package IDs. Automated checks used synthetic inputs. Live formats, offline recovery, and alert timing still need a physical-device test.
+- Payment tracking depends on the notification Android delivers and your permission settings. Notifications may lack a merchant or UPI reference. Refunds and reversals appear in history when recognized and do not automatically adjust a previous expense. Web and iOS users can use manual entry and the web simulator.
+- Statements use personal wallet records. They carry no bank verification. PDF file sharing depends on browser support and falls back to a download. The server must be running for monthly jobs and web reminders. Android may delay an already scheduled local reminder under power restrictions.
+- Source and test commands live in [Development and verification](DEVELOPMENT.md). See [Finance features](FINANCE_FEATURES.md), [Architecture](ARCHITECTURE.md), and the [Finance API](API.md) for details.

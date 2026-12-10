@@ -6,13 +6,17 @@ import { useBudgets } from "../customHooks/useBudgets.js";
 import { useCategories } from "../customHooks/useCategories.js";
 import axiosInstance from "../utils/axiosInstance.js";
 import BudgetCard from "../components/BudgetCard.jsx";
+import { indiaDay } from "../utils/finance.js";
 import Modal from "../components/Modal.jsx";
 
 const Budgets = () => {
-  const now = new Date();
+  const date = indiaDay();
+  const now = new Date(date + "T12:00:00Z");
+  const month = Number(date.slice(5, 7));
+  const year = Number(date.slice(0, 4));
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ category: "", limitAmount: "" });
-  const { loading, refetch } = useBudgets(now.getMonth() + 1, now.getFullYear());
+  const { loading, error, refetch } = useBudgets(month, year);
   const { items } = useSelector((state) => state.budgets);
   const { categories } = useCategories("expense");
 
@@ -21,8 +25,8 @@ const Budgets = () => {
     try {
       await axiosInstance.post("/budgets", {
         ...form,
-        month: now.getMonth() + 1,
-        year: now.getFullYear(),
+        month,
+        year,
       });
       toast.success("Budget saved");
       setShowModal(false);
@@ -45,6 +49,7 @@ const Budgets = () => {
         </button>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {loading ? (
         <p className="text-sm text-gray-400">Loading...</p>
       ) : items.length === 0 ? (

@@ -8,14 +8,18 @@ import {
   Sparkles,
   Settings,
   Wallet,
+  CalendarDays,
+  Smartphone,
 } from "lucide-react";
 
-const links = [
+export const links = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { to: "/budgets", label: "Budgets", icon: PiggyBank },
   { to: "/goals", label: "Goals", icon: Target },
-  { to: "/reports", label: "Reports", icon: BarChart3 },
+  { to: "/payment-apps", label: "Link payment apps", icon: Smartphone },
+  { to: "/bills", label: "Bills & reminders", icon: CalendarDays },
+  { to: "/reports", label: "Reports & statements", icon: BarChart3 },
   { to: "/ai-insights", label: "AI Insights", icon: Sparkles },
   { to: "/settings", label: "Settings", icon: Settings },
 ];

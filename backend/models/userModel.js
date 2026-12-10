@@ -9,6 +9,10 @@ const userSchema = new mongoose.Schema(
     authProvider: { type: String, enum: ["local", "google"], default: "local" },
     googleId: { type: String },
     currency: { type: String, default: "USD" }, // preferred display currency
+    statementPreferences: {
+      enabled: { type: Boolean, default: true },
+      notify: { type: Boolean, default: true },
+    },
     darkMode: { type: Boolean, default: false },
     resetOtp: { type: String },
     resetOtpExpiry: { type: Date },

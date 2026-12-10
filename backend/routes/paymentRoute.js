@@ -1,0 +1,94 @@
+import express from "express";
+import { randomBytes, randomUUID } from "node:crypto";
+import isAuth from "../middlewares/isAuth.js";
+import { Detection, PaymentDevice } from "../models/detectionModel.js";
+import Category from "../models/categoryModel.js";
+import Transaction from "../models/transactionModel.js";
+import { digest, ingestPayment, normalizePayment, paymentApps, reviewCategory } from "../services/payments.js";
+import { requireId } from "../services/bills.js";
+import { DAY, dateKey, endpoint, httpError, plusDays } from "../utils/ledger.js";
+
+import { reminderSchedule } from "../services/financeWorker.js";
+
+const router = express.Router();
+const deviceAuth = endpoint(async (req, res, next) => {
+  const token = req.get("Authorization")?.match(/^Bearer (mw_[a-f0-9]{64})$/)?.[1];
+  if (!token) throw httpError(401, "Pair this Android device in Link Payment Apps.");
+  const device = await PaymentDevice.findOne({ digest: digest(token), expiresAt: { $gt: new Date() } }).lean();
+  if (!device) throw httpError(401, "Device access expired or was revoked.");
+  req.userId = device.user;
+  req.deviceId = device._id;
+  next();
+});
+
+router.use("/device", deviceAuth);
+
+router.get("/device/session", (req, res) => res.json({ userId: req.userId }));
+router.delete("/device/session", endpoint(async (req, res) => {
+  await PaymentDevice.deleteOne({ _id: req.deviceId, user: req.userId });
+  res.sendStatus(204);
+}));
+router.post("/device/events", endpoint(async (req, res) =>
+  res.json(await ingestPayment(req.userId, normalizePayment(req.body)))));
+router.post("/device/simulate", endpoint(async (req, res) =>
+  res.json(await ingestPayment(req.userId, normalizePayment(req.body, true)))));
+router.get("/device/reminders", endpoint(async (req, res) => {
+  const today = dateKey();
+  res.json({ reminders: await reminderSchedule(req.userId, today, plusDays(today, 30)) });
+}));
+router.get("/device/review/:id", endpoint(async (req, res) => {
+  const transaction = await Transaction.findOne({ _id: requireId(req.params.id), user: req.userId,
+    source: { $in: ["notification", "simulation"] } }).select("category").lean();
+  if (!transaction) throw httpError(404, "Payment transaction not found.");
+  const categories = await Category.find({ user: req.userId, type: "expense" }).sort("name").select("name").lean();
+  categories.sort((a, b) => Number(String(b._id) === String(transaction.category)) -
+    Number(String(a._id) === String(transaction.category)));
+  res.json({ categories });
+}));
+router.put("/device/review/:id", endpoint(async (req, res) =>
+  res.json({ transaction: await reviewCategory(req.userId, req.params.id, req.body.action, req.body.category) })));
+
+router.use(isAuth);
+
+router.get("/", endpoint(async (req, res) => {
+  const before = req.query.before;
+  const filter = { user: req.userId };
+  if (before) filter._id = { $lt: requireId(before) };
+  const [history, devices, apps, demo] = await Promise.all([
+    Detection.find(filter).sort({ _id: -1 }).limit(51)
+      .populate({ path: "transaction", populate: { path: "category" } }).lean(),
+    PaymentDevice.find({ user: req.userId, expiresAt: { $gt: new Date() } }).select("createdAt expiresAt").lean(),
+    Detection.aggregate([{ $match: { user: req.userId, simulated: false } }, {
+      $group: { _id: "$app", latest: { $max: "$observedAt" },
+        recorded: { $sum: { $cond: [{ $eq: ["$outcome", "recorded"] }, 1, 0] } } },
+    }]),
+    Transaction.aggregate([{ $match: { user: req.userId, source: "simulation" } },
+      { $group: { _id: null, count: { $sum: 1 }, expenseMinor: { $sum: "$amountMinor" } } }]),
+  ]);
+  res.json({
+    apps: Object.values(paymentApps).map((name) => ({ name, ...apps.find((app) => app._id === name) })),
+    history: history.slice(0, 50), next: history.length > 50 ? history[49]._id : null, devices, demo: demo[0],
+  });
+}));
+
+router.post("/devices", endpoint(async (req, res) => {
+  const token = "mw_" + randomBytes(32).toString("hex");
+  const device = await PaymentDevice.create({ user: req.userId, digest: digest(token),
+    expiresAt: new Date(Date.now() + 180 * DAY) });
+  res.set("Cache-Control", "no-store").status(201).json({ id: device._id, token, expiresAt: device.expiresAt });
+}));
+
+router.delete("/devices/:id", endpoint(async (req, res) => {
+  await PaymentDevice.deleteOne({ _id: requireId(req.params.id), user: req.userId });
+  res.sendStatus(204);
+}));
+
+router.put("/review/:id", endpoint(async (req, res) =>
+  res.json({ transaction: await reviewCategory(req.userId, req.params.id, req.body.action, req.body.category) })));
+
+router.post("/simulate", endpoint(async (req, res) => {
+  const raw = { ...req.body, eventId: req.body.eventId || randomUUID(), observedAt: Date.now() };
+  res.status(201).json(await ingestPayment(req.userId, normalizePayment(raw, true)));
+}));
+
+export default router;

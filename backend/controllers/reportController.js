@@ -5,16 +5,18 @@ import { getExchangeRates } from "../utils/currency.js";
 
 export const getTrend = async (req, res) => {
   try {
-    const months = Number(req.query.months) || 6;
+    const months = Math.min(60, Math.max(1, parseInt(req.query.months, 10) || 6));
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth() - months + 1, 1);
 
     const user = await User.findById(req.userId).select("currency");
     const targetCurrency = user?.currency || "USD";
-    const rates = await getExchangeRates(targetCurrency);
+    const rates = await getExchangeRates(targetCurrency).catch(() => ({}));
+    let unconverted = false;
 
     const transactions = await Transaction.find({
       user: req.userId,
+      source: { $ne: 'simulation' },
       date: { $gte: start },
     });
 
@@ -34,12 +36,13 @@ export const getTrend = async (req, res) => {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       if (buckets[key]) {
         const sourceCurrency = t.currency || "USD";
-        const rate = rates[sourceCurrency] ?? 1;
+        const rate = sourceCurrency === targetCurrency ? 1 : rates[sourceCurrency];
+        if (!rate) { unconverted = true; return; }
         buckets[key][t.type] += t.amount * rate;
       }
     });
 
-    res.status(200).json({ trend: Object.values(buckets), currency: targetCurrency });
+    res.status(200).json({ trend: Object.values(buckets), currency: targetCurrency, unconverted });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch trend report.", error: error.message });
   }
@@ -76,6 +79,7 @@ export const getExportData = async (req, res) => {
 
     const transactions = await Transaction.find({
       user: req.userId,
+      source: { $ne: 'simulation' },
       date: { $gte: start, $lte: end },
     })
       .populate("category")

@@ -1,7 +1,9 @@
 import bcrypt from "bcryptjs";
+import { OAuth2Client } from "google-auth-library";
+import { randomInt } from "node:crypto";
 import User from "../models/userModel.js";
 import Category from "../models/categoryModel.js";
-import { genToken, verifyToken } from "../configs/token.js";
+import { genToken } from "../configs/token.js";
 import { sendMail, otpMailTemplate } from "../configs/Mail.js";
 
 const DEFAULT_CATEGORIES = [
@@ -38,7 +40,7 @@ export const signUp = async (req, res) => {
       return res.status(400).json({ message: "Password must be at least 6 characters." });
     }
     const hashedPassword = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, password: hashedPassword });
+    const user = await User.create({ name, email, password: hashedPassword, currency: "INR" });
 
     await Category.insertMany(
       DEFAULT_CATEGORIES.map((c) => ({ ...c, user: user._id, isDefault: true }))
@@ -47,7 +49,7 @@ export const signUp = async (req, res) => {
     const token = genToken(user._id);
     res.cookie("token", token, cookieOptions);
 
-    const { password: _pw, ...userData } = user._doc;
+    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user._doc;
     res.status(201).json({ user: userData, token });
   } catch (error) {
     res.status(500).json({ message: "Sign up failed.", error: error.message });
@@ -68,43 +70,50 @@ export const login = async (req, res) => {
     const token = genToken(user._id);
     res.cookie("token", token, cookieOptions);
 
-    const { password: _pw, ...userData } = user._doc;
+    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user._doc;
     res.status(200).json({ user: userData, token });
   } catch (error) {
     res.status(500).json({ message: "Login failed.", error: error.message });
   }
 };
 
+const googleClient = new OAuth2Client();
+
 export const googleAuth = async (req, res) => {
+  const audience = process.env.GOOGLE_CLIENT_ID;
+  if (!audience) return res.status(503).json({ message: "Google sign-in is not configured." });
+  if (typeof req.body.credential !== "string") return res.status(400).json({ message: "Google credential required." });
+  let profile;
   try {
-    const { name, email, googleId, profileImage } = req.body;
-    if (!email || !googleId) {
-      return res.status(400).json({ message: "Google authentication data missing." });
-    }
-    let user = await User.findOne({ email });
+    profile = (await googleClient.verifyIdToken({ idToken: req.body.credential, audience })).getPayload();
+  } catch {
+    return res.status(401).json({ message: "Invalid Google credential." });
+  }
+  if (!profile.email_verified || !profile.sub || !profile.email) {
+    return res.status(401).json({ message: "Verified Google account required." });
+  }
+  try {
+    let user = await User.findOne({ authProvider: "google", googleId: profile.sub });
     if (!user) {
-      user = await User.create({
-        name,
-        email,
-        googleId,
-        profileImage,
-        authProvider: "google",
-      });
-      await Category.insertMany(
-        DEFAULT_CATEGORIES.map((c) => ({ ...c, user: user._id, isDefault: true }))
-      );
+      if (await User.exists({ email: profile.email })) {
+        return res.status(409).json({ message: "Sign in using the method you originally registered with." });
+      }
+      user = await User.create({ name: profile.name || profile.email, email: profile.email,
+        googleId: profile.sub, profileImage: profile.picture, authProvider: "google", currency: "INR" });
+      await Category.insertMany(DEFAULT_CATEGORIES.map((c) => ({ ...c, user: user._id, isDefault: true })));
     }
     const token = genToken(user._id);
     res.cookie("token", token, cookieOptions);
-
-    const { password: _pw, ...userData } = user._doc;
-    res.status(200).json({ user: userData, token });
-  } catch (error) {
-    res.status(500).json({ message: "Google authentication failed.", error: error.message });
+    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user.toObject();
+    return res.json({ user: userData, token });
+  } catch {
+    return res.status(500).json({ message: "Google sign-in failed." });
   }
 };
 
 export const logout = async (req, res) => {
+  const { maxAge: _maxAge, ...options } = cookieOptions;
+  res.clearCookie("token", options);
   res.status(200).json({ message: "Logged out successfully." });
 };
 
@@ -115,7 +124,7 @@ export const forgotPassword = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: "No account found with this email." });
     }
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = randomInt(100000, 1000000).toString();
     user.resetOtp = otp;
     user.resetOtpExpiry = Date.now() + 10 * 60 * 1000;
     await user.save();
