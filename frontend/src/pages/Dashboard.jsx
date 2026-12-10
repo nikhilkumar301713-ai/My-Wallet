@@ -65,7 +65,7 @@ export default function Dashboard({ analytics = false }) {
         <button className="wallet-primary" onClick={() => openEntry("expense")}><Plus size={16} /> Add expense</button>
       </>} />
     <div className="wallet-fields dashboard-filters">
-      <label>Period<select value={preset} onChange={(event) => setPreset(event.target.value)}>
+      <label>Period<select aria-label="Period" value={preset} onChange={(event) => setPreset(event.target.value)}>
         {presets.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       {preset === "custom" && <>
         <label>From<input type="date" value={custom.start} max={custom.end} onChange={(event) => setCustom({ ...custom, start: event.target.value })} /></label>

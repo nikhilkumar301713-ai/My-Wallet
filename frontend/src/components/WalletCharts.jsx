@@ -24,9 +24,10 @@ export function WalletTrend({ rows, currency, masked, hasData, discreet = false 
         </defs>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
         <XAxis dataKey="label" tick={{ fill: "var(--muted)", fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={22} />
-        <YAxis tickFormatter={(value) => new Intl.NumberFormat("en-IN", { notation: "compact" }).format(
-          value / 10 ** new Intl.NumberFormat("en-IN", { style: "currency", currency }).resolvedOptions().maximumFractionDigits)}
-          width={42} tick={{ fill: "var(--muted)", fontSize: 10 }} axisLine={false} tickLine={false} />
+        <YAxis tickFormatter={(value) => formatMoney(value, currency, {
+          notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1,
+        })}
+          width={54} tick={{ fill: "var(--muted)", fontSize: 10 }} axisLine={false} tickLine={false} />
         <Tooltip contentStyle={tooltip} labelStyle={{ color: "var(--ink)" }}
           formatter={(value, name) => [formatMoney(value, currency), name]} />
         <Area name="Income" dataKey="income" type="linear" stroke="#059669" strokeWidth={2} fill={"url(#" + income + ")"} dot={rows.length < 3} isAnimationActive={false} />

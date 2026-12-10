@@ -1,7 +1,7 @@
 import Transaction from "../models/transactionModel.js";
 import Budget from "../models/budgetModel.js";
 import { addMonths, forecastBills } from "./bills.js";
-import { dateKey, dateStart, httpError, isDay, plusDays, toMinor } from "../utils/ledger.js";
+import { completedLedger, dateKey, httpError, isDay, plusDays, toMinor } from "../utils/ledger.js";
 
 export const periodNames = ["daily", "weekly", "monthly", "quarterly", "yearly", "custom"];
 export const statementDisclaimer = "Personal wallet records only. This statement is not issued or verified by a bank.";
@@ -88,10 +88,9 @@ export function summarize(transactions, budgets, range, budgetCurrency, billFore
   return { totals, performance, insights, bills: billForecast, transactionCount: transactions.length };
 }
 
-export async function buildStatement(user, range) {
+export async function buildStatement(user, range, asOf = new Date()) {
   const [records, budgets, bills] = await Promise.all([
-    Transaction.find({ user: user._id, source: { $ne: "simulation" },
-      date: { $gte: dateStart(range.start), $lt: dateStart(plusDays(range.end, 1)) } })
+    Transaction.find({ user: user._id, ...completedLedger(asOf, range) })
       .select("date type currency amount amountMinor category paymentApp paymentMethod source paymentStatus merchant reference note")
       .populate({ path: "category", match: { user: user._id }, select: "name" }).sort({ date: -1, _id: -1 }).lean(),
     Budget.find({ user: user._id, $expr: { $and: [

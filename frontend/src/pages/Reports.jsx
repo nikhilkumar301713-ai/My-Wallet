@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { useSelector } from "react-redux";
 import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, PiggyBank, Download, Printer, Share2 } from "lucide-react";
 import axios from "../utils/axiosInstance.js";
 import { downloadFile, errorMessage, formatMoney, indiaDay } from "../utils/finance.js";
@@ -26,6 +27,7 @@ function Breakdown({ title, rows, currency }) {
 }
 
 export default function Reports() {
+  const preferred = useSelector((state) => state.user.currentUser?.currency);
   const [filter, setFilter] = useState(() => ({ period: "monthly", anchor: indiaDay(), start: indiaDay(), end: indiaDay() }));
   const [statement, setStatement] = useState(null);
   const [archive, setArchive] = useState({ statements: [], preferences: null });
@@ -96,7 +98,7 @@ export default function Reports() {
     finally { setBusy(false); }
   }
 
-  const activeTotal = statement?.totals.find((row) => row.currency === selectedCurrency) || statement?.totals[0];
+  const activeTotal = statement?.totals.find((row) => row.currency === (selectedCurrency || preferred)) || statement?.totals[0];
   const chartRows = statement && activeTotal ? trendBins(statement.transactions, activeTotal.currency, statement.range.start, statement.range.end) : [];
   const set = (name, value) => setFilter((current) => ({ ...current, [name]: value }));
   function transactionRows(rows) {
@@ -107,7 +109,7 @@ export default function Reports() {
   }
 
   return <div className="wallet-finance wallet-statement">
-    <PageHeading title="Reports & statements" description="Review personal wallet records by period. For a bank-verified statement, use your bank’s own records."
+    <PageHeading title="Reports & statements" description="Review completed wallet activity by period. Future transactions stay in Transactions. Use your bank’s own records for a verified statement."
       actions={<div className="wallet-actions no-print">
         <button disabled={!statement || loading || busy} className="wallet-primary" onClick={() => exportFile("pdf")}><Download size={16} /> PDF</button>
         <button disabled={!statement || loading || busy} onClick={() => exportFile("csv")}><Download size={16} /> CSV</button>
@@ -115,7 +117,7 @@ export default function Reports() {
         <button disabled={!statement || loading || busy} onClick={() => window.print()}><Printer size={16} /> Print</button>
       </div>} />
     <section className="wallet-panel wallet-fields no-print" aria-label="Statement range">
-      <label>Period<select value={filter.period} onChange={(e) => set("period", e.target.value)}>
+      <label>Period<select aria-label="Period" value={filter.period} onChange={(e) => set("period", e.target.value)}>
         {periods.map((period) => <option key={period}>{period}</option>)}
       </select></label>
       {filter.period === "custom" ? <>
@@ -135,7 +137,7 @@ export default function Reports() {
       </div>}
       <section className="wallet-panel">
         <div className="wallet-finance-header"><h2>{displayDate(statement.range.start)} to {displayDate(statement.range.end)}</h2>
-          {statement.totals.length > 1 && <label className="field-label">Chart currency<select value={activeTotal.currency}
+          {statement.totals.length > 1 && <label className="field-label">Chart currency<select aria-label="Chart currency" value={activeTotal.currency}
             onChange={(event) => setSelectedCurrency(event.target.value)}>
             {statement.totals.map((row) => <option key={row.currency}>{row.currency}</option>)}
           </select></label>}</div>

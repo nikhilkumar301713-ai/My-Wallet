@@ -5,7 +5,7 @@ import Category from "../models/categoryModel.js";
 import { requireId } from "../services/bills.js";
 import { csvCell } from "../services/statementExport.js";
 import { statementRange } from "../services/statements.js";
-import { CURRENCIES, dateStart, endpoint, httpError, isDay, major, plusDays, toMinor } from "../utils/ledger.js";
+import { CURRENCIES, completedLedger, dateStart, endpoint, httpError, incompletePaymentStatuses, isDay, major, plusDays, toMinor } from "../utils/ledger.js";
 import { categorize, categoryMetadata, correctionFor } from "../services/categorization.js";
 import { getExchangeRates } from "../utils/currency.js";
 
@@ -54,7 +54,7 @@ export const createTransaction = endpoint(async (req, res) => {
   res.status(201).json({ transaction: await transaction.populate("category") });
 });
 
-async function transactionFilter(user, query) {
+async function transactionFilter(user, query, asOf) {
   const { search, type, category, startDate, endDate, paymentApp, status, minAmount, maxAmount, currency } = query;
   const filter = { user, source: { $ne: "simulation" } };
   if (type) {
@@ -78,10 +78,17 @@ async function transactionFilter(user, query) {
     filter.currency = currency === "USD" ? { $in: ["USD", null] } : currency;
   }
   if (status) {
-    if (!["recorded", "successful", "pending", "failed", "refunded", "reversed"].includes(status)) {
+    if (!["completed", "scheduled", "recorded", "successful", ...incompletePaymentStatuses].includes(status)) {
       throw httpError(400, "Invalid transaction status.");
     }
-    filter.paymentStatus = status === "recorded" ? { $in: [null, "", "recorded"] } : status;
+    if (status === "completed") Object.assign(filter, completedLedger(asOf));
+    else if (status === "scheduled") {
+      filter.date = { $gt: asOf };
+      filter.paymentStatus = { $nin: incompletePaymentStatuses };
+    } else if (status === "recorded" || status === "successful") {
+      filter.date = { $lte: asOf };
+      filter.paymentStatus = status === "recorded" ? { $in: [null, "", "recorded"] } : status;
+    } else filter.paymentStatus = status;
   }
   for (const [value, boundary] of [[startDate, "start"], [endDate, "end"]]) {
     if (!value) continue;
@@ -89,7 +96,8 @@ async function transactionFilter(user, query) {
     const date = day ? dateStart(boundary === "end" ? plusDays(value, 1) : value) : new Date(value);
     if (typeof value !== "string" || !Number.isFinite(+date)) throw httpError(400, "Invalid transaction date.");
     const comparison = boundary === "start" ? "$gte" : day ? "$lt" : "$lte";
-    filter.date = { ...filter.date, [comparison]: date };
+    const cutoff = filter.date?.[comparison];
+    filter.date = { ...filter.date, [comparison]: cutoff && cutoff < date ? cutoff : date };
   }
   for (const [amount, boundary] of [[minAmount, "$gte"], [maxAmount, "$lte"]]) {
     if (amount === undefined) continue;
@@ -108,9 +116,13 @@ const listTransactions = (user, filter, sort) => {
     .sort({ [field]: direction, _id: direction }).lean();
 };
 
+const ledgerStatus = (row, asOf) => incompletePaymentStatuses.includes(row.paymentStatus) ?
+  row.paymentStatus : row.date > asOf ? "scheduled" : row.paymentStatus || "recorded";
+
 export const getTransactions = endpoint(async (req, res) => {
   const { page = 1, limit = 20, sort = "-date" } = req.query;
-  const filter = await transactionFilter(req.userId, req.query);
+  const asOf = new Date();
+  const filter = await transactionFilter(req.userId, req.query, asOf);
   const pageNumber = Math.min(1_000_000, Math.max(1, parseInt(page, 10) || 1));
   const pageSize = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const [transactions, total, paymentApps] = await Promise.all([
@@ -118,12 +130,14 @@ export const getTransactions = endpoint(async (req, res) => {
     Transaction.countDocuments(filter),
     Transaction.distinct("paymentApp", { user: req.userId, source: { $ne: "simulation" } }),
   ]);
-  res.json({ transactions, total, page: pageNumber, totalPages: Math.ceil(total / pageSize),
+  res.json({ transactions: transactions.map((row) => ({ ...row, ledgerStatus: ledgerStatus(row, asOf) })),
+    total, page: pageNumber, totalPages: Math.ceil(total / pageSize),
     paymentApps: paymentApps.filter(Boolean).sort() });
 });
 
 export const exportTransactions = endpoint(async (req, res) => {
-  const filter = await transactionFilter(req.userId, req.query);
+  const asOf = new Date();
+  const filter = await transactionFilter(req.userId, req.query, asOf);
   const records = listTransactions(req.userId, filter, req.query.sort).cursor();
   const line = (fields) => fields.map(csvCell).join(",") + "\r\n";
   async function* download() {
@@ -133,7 +147,7 @@ export const exportTransactions = endpoint(async (req, res) => {
       const currency = row.currency || "USD";
       yield line([row.date.toISOString(), row.merchant, row.category?.name, row.type,
         major(row.amountMinor ?? toMinor(row.amount, currency), currency), currency, row.paymentMethod,
-        row.paymentApp, row.source || "manual", row.paymentStatus || "recorded", row.reference,
+        row.paymentApp, row.source || "manual", ledgerStatus(row, asOf), row.reference,
         row.tags?.join(", "), row.note]);
     }
   }
@@ -176,8 +190,7 @@ export const getSummary = endpoint(async (req, res) => {
   const { month, year } = req.query;
   const anchor = month && year ? String(year) + "-" + String(month).padStart(2, "0") + "-01" : undefined;
   const range = statementRange({ period: "monthly", anchor });
-  const transactions = await Transaction.find({ user: req.userId, source: { $ne: "simulation" },
-    date: { $gte: dateStart(range.start), $lt: dateStart(plusDays(range.end, 1)) } })
+  const transactions = await Transaction.find({ user: req.userId, ...completedLedger(new Date(), range) })
     .populate({ path: "category", match: { user: req.userId } });
   const byCurrency = new Map();
   const byCategory = new Map();

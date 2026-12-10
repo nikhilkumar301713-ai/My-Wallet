@@ -3,7 +3,7 @@ import Category from "../models/categoryModel.js";
 import Transaction from "../models/transactionModel.js";
 import { forecastBills, requireId } from "../services/bills.js";
 import { statementRange } from "../services/statements.js";
-import { dateKey, dateStart, endpoint, httpError, major, plusDays, toMinor } from "../utils/ledger.js";
+import { completedLedger, dateKey, endpoint, httpError, major, toMinor } from "../utils/ledger.js";
 
 export const createBudget = endpoint(async (req, res) => {
   const { category, limitAmount, month, year } = req.body;
@@ -27,8 +27,7 @@ export const getBudgets = endpoint(async (req, res) => {
   const range = statementRange({ period: "monthly", anchor: String(year) + "-" + String(month).padStart(2, "0") + "-01" });
   const [budgets, transactions, forecast] = await Promise.all([
     Budget.find({ user: req.userId, month, year }).populate({ path: "category", match: { user: req.userId } }).lean(),
-    Transaction.find({ user: req.userId, type: "expense", source: { $ne: "simulation" },
-      date: { $gte: dateStart(range.start), $lt: dateStart(plusDays(range.end, 1)) } })
+    Transaction.find({ user: req.userId, type: "expense", ...completedLedger(new Date(), range) })
       .select("category currency amount amountMinor").lean(),
     forecastBills(req.userId, range.start, range.end),
   ]);

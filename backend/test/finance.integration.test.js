@@ -9,6 +9,7 @@ import Transaction from "../models/transactionModel.js";
 import { runFinanceJobs } from "../services/financeWorker.js";
 import { categorize } from "../services/categorization.js";
 import { paymentApps } from "../services/payments.js";
+import { buildStatement } from "../services/statements.js";
 import { dateKey, dateStart, plusDays } from "../utils/ledger.js";
 
 test("authenticated finance workflows against MongoDB", { skip: !process.env.TEST_MONGO_URL }, async (t) => {
@@ -220,4 +221,52 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   assert.ok(!upcoming.occurrences.some((item) => item.bill === bill._id));
   await call("/payments/devices/" + device.id, { token, method: "DELETE" }, 204);
   await call("/payments/device/session", { token: deviceToken }, 401);
+
+  await t.test("completed cash flow reconciles reports, ledger, exports and budgets", async () => {
+    const owner = await member("checkpoint");
+    const usersCategories = (await call("/user/categories", { token: owner.token })).categories;
+    const income = usersCategories.find((row) => row.name === "Salary")._id;
+    const expense = usersCategories.find((row) => row.name === "Shopping")._id;
+    const yesterday = plusDays(today, -1);
+    const tomorrow = plusDays(today, 1);
+    const options = { token: owner.token };
+    const originalTime = new Date();
+    const earlier = new Date(originalTime.getTime() - 2);
+    const later = new Date(originalTime.getTime() + 45 * 60_000);
+    const add = (merchant, type, amount, currency, date) => call("/transactions", { ...options, method: "POST",
+      body: { merchant, type, amount, currency, date, category: type === "income" ? income : expense } }, 201);
+    await add("Recorded salary", "income", 123456.78, "INR", earlier);
+    await add("Recorded expense", "expense", 1234.56, "INR", earlier);
+    await add("Recorded JPY expense", "expense", 12345, "JPY", earlier);
+    await add("Scheduled income", "income", 5000, "INR", later);
+    await add("Scheduled expense", "expense", 6000, "INR", dateStart(tomorrow));
+    const { transaction: pending } = await add("Pending expense", "expense", 1000, "INR", earlier);
+    await Transaction.updateOne({ _id: pending._id }, { paymentStatus: "pending" });
+    await call("/budgets", { ...options, method: "POST", body: { category: expense, limitAmount: 5000, month, year } }, 201);
+    const path = "?period=custom&start=" + yesterday + "&end=" + tomorrow;
+    const report = await call("/reports/statement" + path, options);
+    assert.equal(report.transactionCount, 3);
+    assert.deepEqual(report.totals.map((r) => [r.currency, r.incomeMinor, r.expenseMinor, r.savingsMinor]),
+      [["INR", 12345678, 123456, 12222222], ["JPY", 0, 12345, -12345]]);
+    const before = await buildStatement({ _id: new mongoose.Types.ObjectId(owner.user._id), currency: "INR" },
+      report.range, new Date(earlier.getTime() - 1));
+    assert.equal(before.transactionCount, 0);
+    const cutoff = await buildStatement({ _id: new mongoose.Types.ObjectId(owner.user._id), currency: "INR" },
+      report.range, earlier);
+    assert.equal(cutoff.transactionCount, 3);
+    const visible = (await call("/transactions", options)).transactions;
+    assert.equal(visible.filter((r) => r.ledgerStatus === "scheduled").length, 2);
+    const filter = "&startDate=" + yesterday + "&endDate=" + dateStart(plusDays(tomorrow, 1)).toISOString();
+    const completed = await call("/transactions?status=completed" + filter, options);
+    assert.deepEqual(completed.transactions.map((row) => row._id).sort(), report.transactions.map((row) => row.id).sort());
+    assert.equal((await call("/transactions?status=scheduled" + filter, options)).total, 2);
+    assert.equal((await call("/budgets?year=" + year + "&month=" + month, options)).budgets[0].spent, 1234.56);
+    const summary = await call("/transactions/summary?year=" + year + "&month=" + month, options);
+    assert.equal(summary.transactionCount, 3);
+    assert.equal(summary.byCurrency.find((row) => row.currency === "INR").incomeMinor, 12345678);
+    const reportCsv = await call("/reports/statement/csv" + path, options);
+    assert.doesNotMatch(reportCsv.toString(), /Scheduled income|Scheduled expense|Pending expense/);
+    const ledgerCsv = await call("/transactions/export?status=scheduled" + filter, options);
+    assert.match(ledgerCsv.toString(), /Scheduled income.*scheduled/);
+  });
 });

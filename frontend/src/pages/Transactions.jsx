@@ -15,7 +15,7 @@ const pageSize = 20;
 const paymentOptions = ["Google Pay", "PhonePe", "Paytm", "BHIM"];
 const currencyOptions = Intl.supportedValuesOf("currency");
 const toneFor = (status) => status === "successful" ? "positive" : status === "failed" ? "negative" :
-  status === "pending" ? "warning" : "neutral";
+  ["pending", "scheduled"].includes(status) ? "warning" : "neutral";
 
 function Price({ row }) {
   const currency = row.currency || "USD";
@@ -44,7 +44,7 @@ function TransactionDetails({ row, close, edit }) {
     ["Amount", <Price row={row} />], ["Currency", currency], ["Type", prettyName(row.type)],
     ["Category", row.category?.name || "Uncategorized"], ["Recorded at", displayDate(indiaDay(new Date(row.date))) + " · " + displayTime(row.date) + " IST"],
     ["Payment method", row.paymentMethod || "—"], ["Payment app", row.paymentApp || "—"],
-    ["Source", row.source === "notification" ? "Android notification" : "Manual"], ["Status", prettyName(row.paymentStatus || "recorded")],
+    ["Source", row.source === "notification" ? "Android notification" : "Manual"], ["Status", prettyName(row.ledgerStatus || row.paymentStatus || "recorded")],
     ["Transaction reference", row.reference || "—"], ["Tags", row.tags?.join(", ") || "—"], ["Notes", row.note || "—"],
   ];
   return <Modal title={transactionTitle(row)} onClose={close}>
@@ -131,8 +131,8 @@ export default function Transactions() {
           {[...new Set([...paymentOptions, ...(result.data?.paymentApps || []), filters.paymentApp].filter((item) => item && item !== "none"))].map((app) =>
             <option key={app}>{app}</option>)}
         </select></label>
-        <label>Status<select value={filters.status} onChange={(event) => update("status", event.target.value)}>
-          <option value="">All statuses</option>{["recorded", "successful", "pending", "failed", "refunded", "reversed"].map((status) =>
+        <label>Status<select aria-label="Status" value={filters.status} onChange={(event) => update("status", event.target.value)}>
+          <option value="">All statuses</option>{["completed", "scheduled", "recorded", "successful", "pending", "failed", "refunded", "reversed"].map((status) =>
             <option key={status} value={status}>{prettyName(status)}</option>)}
         </select></label>
         <label>Currency<select value={filters.currency} onChange={(event) => update("currency", event.target.value)}>
@@ -153,7 +153,7 @@ export default function Transactions() {
               {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}</div></div></td>
             <td>{displayDate(indiaDay(new Date(row.date)))}<small>{displayTime(row.date)} IST</small></td>
             <td>{row.paymentApp || prettyName(row.paymentMethod)}<small>{row.source === "notification" ? "Android notification" : "Manual"} · {prettyName(row.type)}</small></td>
-            <td><Status tone={toneFor(row.paymentStatus)}>{prettyName(row.paymentStatus || "recorded")}</Status></td>
+            <td><Status tone={toneFor(row.ledgerStatus || row.paymentStatus)}>{prettyName(row.ledgerStatus || row.paymentStatus || "recorded")}</Status></td>
             <td className="amount-cell"><Price row={row} /></td><td><RowActions row={row} detail={setDetail} edit={openEntry} remove={setDeletion} /></td>
           </tr>)}</tbody>
         </table></div>
@@ -164,7 +164,7 @@ export default function Transactions() {
             {row.note && row.merchant && <small>{row.note}</small>}
             {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}
           </div><div className="transaction-mobile-amount"><Price row={row} /><br />
-            <Status tone={toneFor(row.paymentStatus)}>{prettyName(row.paymentStatus || "recorded")}</Status></div>
+            <Status tone={toneFor(row.ledgerStatus || row.paymentStatus)}>{prettyName(row.ledgerStatus || row.paymentStatus || "recorded")}</Status></div>
           <RowActions row={row} detail={setDetail} edit={openEntry} remove={setDeletion} />
         </li>)}</ul>
         <div className="wallet-pagination">

@@ -20,6 +20,14 @@ Added all six supported recurrence types, an occurrence-level calendar, manual a
 
 Interview point: the bill definition describes the schedule. Each occurrence has its own due date and state. Ledger transactions link to an occurrence so paying a bill never needs to create a second ledger expense.
 
+## Phase 2 · Redesign verification checkpoint
+
+The redesigned web routes are preserved. See the [17 desktop screenshots](docs/screenshots/phase-2/README.md) taken with synthetic data.
+
+- A monthly statement or custom range could include future transactions. Completed ledger reads now share a server-time cutoff. Future entries remain visible as **Scheduled** in Transactions. The **Completed** filter reconciles ledger rows with Dashboard, Analytics and Reports. Non-successful and simulated records are excluded from completed totals.
+- Dashboard, Analytics and Reports use original-currency statement totals. Reports initially uses the account currency when that currency has records, matching Dashboard. Chart tick labels, cards, tooltips and transaction amounts share the web formatter. Cash-flow CSV and PDF exports keep amounts in their original currency.
+- The backend regression checks exact timestamp boundaries, future income and expense, pending expenses, INR and JPY totals, budget spend, and CSV output. The browser regression checks Dashboard, Analytics, Transactions and Reports against the same statement and verifies INR and EUR rendering. All ten backend tests, the frontend lint and production build, and the desktop and mobile Chrome smoke suite passed. Direct formatter checks passed for INR, USD, EUR, JPY and KWD. Physical Android testing remains paused. Live notifications, device-side offline recovery and reminder timing remain unverified.
+
 ## Phase 3 · Personalized expense categorization
 
 The current phase adds local TF-IDF inference for manual and detected expenses, recorded category corrections, private merchant preferences, and an AI Insights review panel. The [model guide](docs/ML_CATEGORIZATION.md) covers the previous implementation, setup, architecture, dataset, benchmark method, outage handling, and interview questions. The [evaluation report](docs/ML_EVALUATION.md) includes the algorithm comparison, confusion matrix, class distribution and measured latency.

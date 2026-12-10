@@ -1,18 +1,19 @@
 import { getGeminiModel } from "../configs/gemini.js";
 import { predictExpenses } from "../services/expenseForecast.js";
 import { buildStatement, statementRange } from "../services/statements.js";
-import { dateKey, plusDays } from "../utils/ledger.js";
+import { completedLedger, dateKey, plusDays } from "../utils/ledger.js";
 import Transaction from "../models/transactionModel.js";
 
 export const getAiInsights = async (req, res) => {
   try {
     const days = Number(req.body.days) || 30;
-    const since = new Date();
+    const now = new Date();
+    const since = new Date(now);
     since.setDate(since.getDate() - days);
 
+    const completed = completedLedger(now);
     const transactions = await Transaction.find({
-      user: req.userId, source: { $ne: "simulation" },
-      date: { $gte: since },
+      user: req.userId, ...completed, date: { ...completed.date, $gte: since },
     }).populate("category");
 
     const today = dateKey();
@@ -64,11 +65,12 @@ export const askAi = async (req, res) => {
     }
     if (!question) return res.status(400).json({ message: "Question is required." });
 
-    const since = new Date();
+    const now = new Date();
+    const since = new Date(now);
     since.setDate(since.getDate() - 90);
+    const completed = completedLedger(now);
     const transactions = await Transaction.find({
-      user: req.userId, source: { $ne: "simulation" },
-      date: { $gte: since },
+      user: req.userId, ...completed, date: { ...completed.date, $gte: since },
     }).populate("category");
 
     const summary = transactions.map((t) => ({
