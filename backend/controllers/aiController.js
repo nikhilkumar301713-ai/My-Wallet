@@ -1,4 +1,7 @@
 import { getGeminiModel } from "../configs/gemini.js";
+import { predictExpenses } from "../services/expenseForecast.js";
+import { buildStatement, statementRange } from "../services/statements.js";
+import { dateKey, plusDays } from "../utils/ledger.js";
 import Transaction from "../models/transactionModel.js";
 
 export const getAiInsights = async (req, res) => {
@@ -8,10 +11,17 @@ export const getAiInsights = async (req, res) => {
     since.setDate(since.getDate() - days);
 
     const transactions = await Transaction.find({
-      user: req.userId,
+      user: req.userId, source: { $ne: "simulation" },
       date: { $gte: since },
     }).populate("category");
 
+    const today = dateKey();
+    const { scheduled: upcomingBills, expenseForecast } = await predictExpenses(req.userId, today);
+    if (!req.body.allowExternalAI || !process.env.GEMINI_API_KEY) {
+      const range = statementRange({ period: "custom", start: plusDays(today, -29), end: today });
+      const statement = await buildStatement(req.user, range);
+      return res.json({ insights: statement.insights.join("\n"), upcomingBills, expenseForecast });
+    }
     if (transactions.length === 0) {
       return res.status(200).json({
         insights: "Not enough transaction data yet. Add some transactions to get personalized insights.",
@@ -40,7 +50,7 @@ ${JSON.stringify(summary)}`;
     const result = await model.generateContent(prompt);
     const text = result.response.text();
 
-    res.status(200).json({ insights: text });
+    res.status(200).json({ insights: text, upcomingBills, expenseForecast });
   } catch (error) {
     res.status(500).json({ message: "Failed to generate AI insights.", error: error.message });
   }
@@ -49,12 +59,15 @@ ${JSON.stringify(summary)}`;
 export const askAi = async (req, res) => {
   try {
     const { question } = req.body;
+    if (!req.body.allowExternalAI) {
+      return res.status(400).json({ message: "Allow the external AI provider before sending transaction summaries." });
+    }
     if (!question) return res.status(400).json({ message: "Question is required." });
 
     const since = new Date();
     since.setDate(since.getDate() - 90);
     const transactions = await Transaction.find({
-      user: req.userId,
+      user: req.userId, source: { $ne: "simulation" },
       date: { $gte: since },
     }).populate("category");
 

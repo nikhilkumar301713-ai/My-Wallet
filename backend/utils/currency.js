@@ -10,6 +10,7 @@ export const getExchangeRates = async (base = "USD") => {
   }
 
   const apiKey = process.env.EXCHANGE_RATE_API_KEY;
+  if (!apiKey) return { [base]: 1 };
   const response = await fetch(`https://v6.exchangerate-api.com/v6/${apiKey}/latest/${base}`);
   const data = await response.json();
 

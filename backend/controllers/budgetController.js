@@ -1,66 +1,58 @@
 import Budget from "../models/budgetModel.js";
+import Category from "../models/categoryModel.js";
 import Transaction from "../models/transactionModel.js";
+import { forecastBills, requireId } from "../services/bills.js";
+import { statementRange } from "../services/statements.js";
+import { dateKey, dateStart, endpoint, httpError, major, plusDays, toMinor } from "../utils/ledger.js";
 
-export const createBudget = async (req, res) => {
-  try {
-    const { category, limitAmount, month, year } = req.body;
-    const budget = await Budget.findOneAndUpdate(
-      { user: req.userId, category, month, year },
-      { limitAmount },
-      { new: true, upsert: true }
-    ).populate("category");
-    res.status(201).json({ budget });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to create budget.", error: error.message });
+export const createBudget = endpoint(async (req, res) => {
+  const { category, limitAmount, month, year } = req.body;
+  const currency = req.user.currency || "USD";
+  const minor = toMinor(limitAmount, currency);
+  if (!Number.isSafeInteger(minor) || minor <= 0 || !Number.isInteger(month) || month < 1 || month > 12 ||
+    !Number.isInteger(year) || year < 1900 || year > 2199 ||
+    !await Category.exists({ _id: requireId(category), user: req.userId, type: "expense" })) {
+    throw httpError(400, "Choose a valid budget month, category and amount.");
   }
-};
+  const budget = await Budget.findOneAndUpdate({ user: req.userId, category, month, year },
+    { limitAmount: major(minor, currency), currency }, { new: true, upsert: true }).populate("category");
+  res.status(201).json({ budget });
+});
 
-export const getBudgets = async (req, res) => {
-  try {
-    const now = new Date();
-    const month = Number(req.query.month) || now.getMonth() + 1;
-    const year = Number(req.query.year) || now.getFullYear();
-
-    const budgets = await Budget.find({ user: req.userId, month, year }).populate("category");
-
-    const start = new Date(year, month - 1, 1);
-    const end = new Date(year, month, 0, 23, 59, 59);
-
-    const results = await Promise.all(
-      budgets.map(async (b) => {
-        const spentAgg = await Transaction.aggregate([
-          {
-            $match: {
-              user: b.user,
-              category: b.category._id,
-              type: "expense",
-              date: { $gte: start, $lte: end },
-            },
-          },
-          { $group: { _id: null, total: { $sum: "$amount" } } },
-        ]);
-        const spent = spentAgg[0]?.total || 0;
-        return {
-          ...b._doc,
-          spent,
-          remaining: b.limitAmount - spent,
-          percentUsed: Math.min(Math.round((spent / b.limitAmount) * 100), 999),
-        };
-      })
-    );
-
-    res.status(200).json({ budgets: results });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch budgets.", error: error.message });
+export const getBudgets = endpoint(async (req, res) => {
+  const month = Number(req.query.month) || Number(dateKey().slice(5, 7));
+  const year = Number(req.query.year) || Number(dateKey().slice(0, 4));
+  const range = statementRange({ period: "monthly", anchor: String(year) + "-" + String(month).padStart(2, "0") + "-01" });
+  const [budgets, transactions, forecast] = await Promise.all([
+    Budget.find({ user: req.userId, month, year }).populate({ path: "category", match: { user: req.userId } }).lean(),
+    Transaction.find({ user: req.userId, type: "expense", source: { $ne: "simulation" },
+      date: { $gte: dateStart(range.start), $lt: dateStart(plusDays(range.end, 1)) } })
+      .select("category currency amount amountMinor").lean(),
+    forecastBills(req.userId, range.start, range.end),
+  ]);
+  const totals = new Map();
+  for (const tx of transactions) {
+    const currency = tx.currency || "USD";
+    const key = tx.category + "/" + currency;
+    totals.set(key, (totals.get(key) || 0) + (tx.amountMinor ?? toMinor(tx.amount, currency)));
   }
-};
+  const results = budgets.map((budget) => {
+    const currency = budget.currency || req.user.currency || "USD";
+    const spentMinor = totals.get(budget.category?._id + "/" + currency) || 0;
+    const limit = toMinor(budget.limitAmount, currency);
+    const remaining = limit - spentMinor;
+    const forecastValue = forecast.forecasts.find((item) => item.currency === currency);
+    const reserve = budget.category?.name === "Bills & Utilities" ? ["Electricity", "Water", "Internet", "Mobile recharge"]
+      .reduce((sum, key) => sum + (forecastValue?.byCategory[key] || 0), 0) : 0;
+    return { ...budget, currency, spent: major(spentMinor, currency), remaining: major(remaining, currency),
+      percentUsed: limit > 0 ? Math.min(Math.round(spentMinor / limit * 100), 999) : 0,
+      recommendedIncrease: major(Math.max(0, reserve - remaining), currency) };
+  });
+  res.json({ budgets: results, upcomingBillReserves: forecast.forecasts });
+});
 
-export const deleteBudget = async (req, res) => {
-  try {
-    const budget = await Budget.findOneAndDelete({ _id: req.params.id, user: req.userId });
-    if (!budget) return res.status(404).json({ message: "Budget not found." });
-    res.status(200).json({ message: "Budget deleted." });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to delete budget.", error: error.message });
-  }
-};
+export const deleteBudget = endpoint(async (req, res) => {
+  const budget = await Budget.findOneAndDelete({ _id: requireId(req.params.id), user: req.userId });
+  if (!budget) throw httpError(404, "Budget not found.");
+  res.json({ message: "Budget deleted." });
+});

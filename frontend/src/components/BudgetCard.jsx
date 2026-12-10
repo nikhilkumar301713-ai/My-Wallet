@@ -1,12 +1,15 @@
+import { getCurrencySymbol } from "../utils/currencyFormat.js";
+
 const BudgetCard = ({ budget }) => {
-  const { category, limitAmount, spent, percentUsed } = budget;
+  const { category, limitAmount, spent, percentUsed, recommendedIncrease, currency } = budget;
+  const symbol = getCurrencySymbol(currency || "USD");
   const isOver = percentUsed > 100;
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4">
       <div className="flex justify-between items-center mb-2">
         <span className="font-medium text-sm">{category?.name}</span>
         <span className="text-xs text-gray-400">
-          ${spent.toFixed(2)} / ${limitAmount.toFixed(2)}
+          {symbol}{spent.toFixed(2)} / {symbol}{limitAmount.toFixed(2)}
         </span>
       </div>
       <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -18,6 +21,7 @@ const BudgetCard = ({ budget }) => {
       <p className={`text-xs mt-1 ${isOver ? "text-red-500" : "text-gray-400"}`}>
         {percentUsed}% used
       </p>
+      {recommendedIncrease > 0 && <p className="text-xs mt-2">Reserve another {symbol}{recommendedIncrease.toFixed(2)} for upcoming utility bills.</p>}
     </div>
   );
 };

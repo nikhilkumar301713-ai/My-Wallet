@@ -6,11 +6,12 @@ import { useSummary } from "../customHooks/useTransactions.js";
 import StatCard from "../components/StatCard.jsx";
 import ExpensePieChart from "../components/ExpensePieChart.jsx";
 import TransactionRow from "../components/TransactionRow.jsx";
+import { formatMoney, indiaDay } from "../utils/finance.js";
 import { getCurrencySymbol } from "../utils/currencyFormat.js";
 
 const Dashboard = () => {
-  const now = new Date();
-  const { loading } = useSummary(now.getMonth() + 1, now.getFullYear());
+  const today = indiaDay();
+  const { loading } = useSummary(Number(today.slice(5, 7)), Number(today.slice(0, 4)));
   const { summary } = useSelector((state) => state.transactions);
   const { currentUser } = useSelector((state) => state.user);
 
@@ -20,7 +21,7 @@ const Dashboard = () => {
     <div className="space-y-6">
       <div className="grid sm:grid-cols-3 gap-4">
         <StatCard
-          label="Total Balance"
+          label="Recorded balance this month"
           value={`${symbol}${(summary?.balance ?? 0).toFixed(2)}`}
           icon={Wallet}
         />
@@ -48,6 +49,10 @@ const Dashboard = () => {
           <p className="text-sm text-gray-500 mb-4">
             {summary?.transactionCount ?? 0} transactions recorded this month.
           </p>
+          {summary?.unconverted && <div className="text-sm mb-3">
+            <p>Exchange rates unavailable for some currencies. Recorded expenses by currency</p>
+            <ul>{summary.byCurrency.map((row) => <li key={row.currency}>{formatMoney(row.expenseMinor, row.currency)}</li>)}</ul>
+          </div>}
           <p className="text-sm text-gray-400">
             Head to the Transactions page to add or review entries, or check AI Insights for
             personalized tips.

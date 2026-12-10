@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
-import { useGoogleLogin } from "@react-oauth/google";
+import { GoogleLogin } from "@react-oauth/google";
 import toast from "react-hot-toast";
 import { Wallet, User, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import axiosInstance from "../utils/axiosInstance.js";
@@ -34,28 +34,16 @@ const SignUp = () => {
     }
   };
 
-  const googleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      try {
-        const profile = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-          headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-        }).then((res) => res.json());
-
-        const { data } = await axiosInstance.post("/auth/google", {
-          name: profile.name,
-          email: profile.email,
-          googleId: profile.sub,
-          profileImage: profile.picture,
-        });
-        dispatch(setUser(data.user));
-        toast.success("Signed up with Google!");
-        navigate("/dashboard");
-      } catch (error) {
-        toast.error("Google sign up failed");
-      }
-    },
-    onError: () => toast.error("Google sign up failed"),
-  });
+  const googleLogin = async ({ credential }) => {
+    try {
+      const { data } = await axiosInstance.post("/auth/google", { credential });
+      dispatch(setUser(data.user));
+      toast.success("Signed up with Google!");
+      navigate("/dashboard");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Google sign-in failed");
+    }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 via-gray-100 to-primary-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 px-4">
@@ -147,30 +135,8 @@ const SignUp = () => {
           <div className="h-px flex-1 bg-gray-200 dark:bg-gray-800" />
         </div>
 
-        <button
-          onClick={() => googleLogin()}
-          className="w-full flex items-center justify-center gap-2 border border-gray-300 dark:border-gray-700 py-2.5 rounded-lg font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition"
-        >
-          <svg width="18" height="18" viewBox="0 0 18 18">
-            <path
-              fill="#4285F4"
-              d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.57 2.69-3.88 2.69-6.62z"
-            />
-            <path
-              fill="#34A853"
-              d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M3.96 10.71A5.4 5.4 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.04l3-2.33z"
-            />
-            <path
-              fill="#EA4335"
-              d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"
-            />
-          </svg>
-          Continue with Google
-        </button>
+        {import.meta.env.VITE_GOOGLE_CLIENT_ID && <GoogleLogin onSuccess={googleLogin}
+          onError={() => toast.error("Google sign-in failed")} />}
 
         <p className="text-sm text-center text-gray-500 dark:text-gray-400 mt-6">
           Already have an account?{" "}

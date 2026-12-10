@@ -9,6 +9,18 @@ const transactionSchema = new mongoose.Schema(
     category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", required: true },
     note: { type: String, default: "" },
     date: { type: Date, default: Date.now },
+    merchant: String,
+    paymentApp: String,
+    source: { type: String, enum: ["manual", "notification", "simulation"] },
+    amountMinor: Number,
+    paymentStatus: String,
+    reference: String,
+    ingestionKey: String,
+    initialEventId: String,
+    categoryReview: { type: String, enum: ["pending", "confirmed", "ignored"] },
+    categoryConfidence: Number,
+    autoBillSlot: mongoose.Schema.Types.ObjectId,
+    billOccurrence: { type: mongoose.Schema.Types.ObjectId, ref: "BillOccurrence" },
     paymentMethod: { type: String, default: "cash" },
   },
   { timestamps: true }
@@ -16,5 +28,13 @@ const transactionSchema = new mongoose.Schema(
 
 transactionSchema.index({ user: 1, date: -1 });
 transactionSchema.index({ user: 1, category: 1 });
+
+transactionSchema.index({ user: 1, ingestionKey: 1 }, {
+  unique: true, partialFilterExpression: { ingestionKey: { $type: "string" } },
+});
+transactionSchema.index({ user: 1, billOccurrence: 1 });
+transactionSchema.index({ user: 1, autoBillSlot: 1 }, {
+  unique: true, partialFilterExpression: { autoBillSlot: { $type: "objectId" } },
+});
 
 export default mongoose.model("Transaction", transactionSchema);

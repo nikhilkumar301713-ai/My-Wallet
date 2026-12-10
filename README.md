@@ -22,6 +22,12 @@ MyWallet is a full-stack **personal finance management** platform that helps use
 
 ---
 
+## Run My Wallet locally
+
+The finance features include date-range PDF and CSV statements, Android notification-based payment tracking, and recurring bills with reminders, payment matching and forecasts.
+
+See [setup and platform limits](FINANCE_FEATURES.md), [architecture](ARCHITECTURE.md), [finance API](API.md), and [development and verification](DEVELOPMENT.md). The existing hosted demo link above refers to the previously published version.
+
 ## ✨ Features
 
 | | Feature | Description |
@@ -32,7 +38,9 @@ MyWallet is a full-stack **personal finance management** platform that helps use
 | 🎯 | **Budgeting & Savings Goals** | Set budgets and savings goals, and track progress over time |
 | 📊 | **Interactive Dashboards** | Visualize spending and income trends using dynamic charts powered by **Recharts** |
 | 🤖 | **AI-Powered Insights** | Get AI-generated analysis of spending patterns and personalized financial insights |
-| 📄 | **Financial Reports** | Generate reports summarizing financial activity over selected periods |
+| 📄 | **Reports & Statements** | Database-backed reports, charted PDF and CSV exports, and a monthly archive |
+| 📱 | **Link Payment Apps** | Permission-based Kotlin notification tracking with an offline queue and labeled simulations |
+| 📅 | **Bills & Reminders** | Calendar, recurring bill suggestions, payment matching and subscription forecasts |
 | 🌍 | **Multi-Currency Support** | Manage finances across multiple currencies |
 | 🔎 | **Search & Filters** | Quickly find transactions using search and category/date filters |
 | 🌗 | **Dark Mode** | Toggle between light and dark themes for a comfortable viewing experience |

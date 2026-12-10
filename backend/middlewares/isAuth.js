@@ -8,7 +8,7 @@ const isAuth = async (req, res, next) => {
       return res.status(401).json({ message: "Unauthorized. Please login." });
     }
     const decoded = verifyToken(token);
-    const user = await User.findById(decoded.userId).select("-password");
+    const user = await User.findById(decoded.userId).select("-password -resetOtp -resetOtpExpiry");
     if (!user) {
       return res.status(401).json({ message: "User not found." });
     }

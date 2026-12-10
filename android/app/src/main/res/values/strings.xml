@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">My Wallet</string>
+    <string name="payment_listener_name">My Wallet payment detection</string>
+    <string name="load_categories_offline">Connect to the wallet server and reopen this alert to load categories.</string>
+    <string name="load_categories_empty">No expense categories available.</string>
+</resources>
