@@ -41,6 +41,9 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     return call("/auth/signup", { method: "POST", body: { name: "Test " + suffix,
       email: suffix + "@wallet.example", password: "test-password" } }, 201);
   }
+  for (const path of ["/auth/signup", "/auth/login", "/auth/forgot-password", "/auth/reset-password"]) {
+    await call(path, { method: "POST", body: { email: [], name: "Fixture", password: "unused-test-value" } }, 400);
+  }
   const today = dateKey();
   const [alice, bob] = await Promise.all([member("alice"), member("bob")]);
   const token = alice.token;
@@ -288,6 +291,37 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.equal(jpyTrend.trend[0].expense, 12345);
     const exported = await call("/reports/export?year=" + year + "&month=" + month, options);
     assert.equal(exported.transactions.length, 3);
+  });
+
+  await t.test("bill reservations retain eligible linked payments after the query cutoff", async () => {
+    const owner = await member("reservation-query");
+    const user = new mongoose.Types.ObjectId(owner.user._id);
+    const ownerOptions = { token: owner.token };
+    const scheduledAt = new Date("2025-02-01T00:00:00+05:30");
+    const before = new Date(+scheduledAt - 4 * 60_000);
+    const day = dateKey(scheduledAt);
+    await call("/bills", { ...ownerOptions, method: "POST", body: {
+      name: "Reservation query fixture", merchant: "Reservation query fixture", currency: "INR", category: "Internet",
+      expectedMinor: 75000, startDue: day, recurrence: "once",
+    } }, 201);
+    const { occurrences: [bill] } = await call("/bills?from=" + day + "&through=" + day, ownerOptions);
+    const category = (await call("/user/categories", ownerOptions)).categories.find((row) => row.type === "expense")._id;
+    const common = { user, category, type: "expense", currency: "INR", billOccurrence: bill._id };
+    await Transaction.insertMany([
+      { ...common, amount: 250, amountMinor: 25000, date: scheduledAt, source: "manual" },
+      { ...common, amount: 100, amountMinor: 10000, date: before, source: "notification", paymentStatus: "successful" },
+      ...["failed", "pending", "refunded", "reversed"].map((paymentStatus) =>
+        ({ ...common, amount: 200, amountMinor: 20000, date: before, source: "notification", paymentStatus })),
+      { ...common, amount: 400, amountMinor: 40000, date: before, source: "simulation", paymentStatus: "successful" },
+    ]);
+    const read = async (asOf) => {
+      const [row] = await billSchedule(user, day, day, { asOf, materialize: true });
+      return [row.paidMinor, row.scheduledMinor, row.remainingMinor, row.status];
+    };
+    assert.deepEqual(await read(before), [10000, 25000, 65000, "partially paid"]);
+    assert.deepEqual(await read(new Date(+scheduledAt - 1)), [10000, 25000, 65000, "partially paid"]);
+    assert.deepEqual(await read(scheduledAt), [35000, 0, 40000, "partially paid"]);
+    assert.deepEqual(await read(scheduledAt), [35000, 0, 40000, "partially paid"]);
   });
 
   await t.test("only completed linked payments settle bills across views and accounts", async () => {

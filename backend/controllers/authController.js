@@ -32,10 +32,12 @@ const cookieOptions = {
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
+const isEmailString = (email) => typeof email === "string" && email.length <= 254 && Boolean(email.trim());
+
 export const signUp = async (req, res) => {
   try {
     const { name, email, password } = req.body;
-    if (!name || !email || !password) {
+    if (!name || !isEmailString(email) || !password) {
       return res.status(400).json({ message: "All fields are required." });
     }
     const existing = await User.findOne({ email });
@@ -65,6 +67,7 @@ export const signUp = async (req, res) => {
 export const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!isEmailString(email)) return res.status(400).json({ message: "Invalid email or password." });
     const user = await User.findOne({ email });
     if (!user || !user.password) {
       return res.status(400).json({ message: "Invalid email or password." });
@@ -126,6 +129,7 @@ export const logout = async (req, res) => {
 export const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
+    if (!isEmailString(email)) return res.status(400).json({ message: "Provide a valid email address." });
     const user = await User.findOne({ email });
     if (!user) {
       return res.status(404).json({ message: "No account found with this email." });
@@ -136,7 +140,7 @@ export const forgotPassword = async (req, res) => {
     await user.save();
 
     await sendMail({
-      to: email,
+      to: user.email,
       subject: "MyWallet - Password Reset OTP",
       html: otpMailTemplate(otp),
     });
@@ -150,6 +154,7 @@ export const forgotPassword = async (req, res) => {
 export const resetPassword = async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
+    if (!isEmailString(email)) return res.status(400).json({ message: "Provide a valid email address." });
     const user = await User.findOne({ email });
     if (!user || user.resetOtp !== otp || user.resetOtpExpiry < Date.now()) {
       return res.status(400).json({ message: "Invalid or expired OTP." });

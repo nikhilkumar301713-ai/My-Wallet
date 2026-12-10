@@ -17,7 +17,7 @@ export const updateProfile = async (req, res) => {
       updates.profileImage = result.secure_url;
     }
 
-    const user = await User.findByIdAndUpdate(req.userId, updates, { new: true }).select(
+    const user = await User.findByIdAndUpdate(req.userId, updates, { returnDocument: "after" }).select(
       "-password"
     );
     res.status(200).json({ user });
@@ -32,7 +32,7 @@ export const toggleDarkMode = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.userId,
       { darkMode },
-      { new: true }
+      { returnDocument: "after" }
     ).select("-password");
     res.status(200).json({ user });
   } catch (error) {

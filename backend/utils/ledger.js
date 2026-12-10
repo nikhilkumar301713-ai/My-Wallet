@@ -11,10 +11,13 @@ export const plusDays = (day, n) => new Date(+new Date(day) + n * DAY).toISOStri
 export const isDay = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
   Number.isFinite(+new Date(s)) && new Date(s).toISOString().slice(0, 10) === s && s >= "1900-01-01" && s <= "2199-12-31";
 export const incompletePaymentStatuses = ["pending", "failed", "refunded", "reversed"];
+export function eligibleLedgerPayments() {
+  return { source: { $ne: "simulation" }, paymentStatus: { $nin: incompletePaymentStatuses } };
+}
+
 export function completedLedger(asOf, range) {
   const date = range ? { $gte: dateStart(range.start), $lt: dateStart(plusDays(range.end, 1)) } : {};
-  return { source: { $ne: "simulation" }, paymentStatus: { $nin: incompletePaymentStatuses },
-    date: { ...date, $lte: asOf } };
+  return { ...eligibleLedgerPayments(), date: { ...date, $lte: asOf } };
 }
 export const normalizeMerchant = (text) => String(text ?? "").normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();

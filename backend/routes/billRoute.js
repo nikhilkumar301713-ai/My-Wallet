@@ -66,7 +66,7 @@ router.post("/", endpoint(async (req, res) => {
 
 router.put("/:id", endpoint(async (req, res) => {
   const bill = await Bill.findOneAndUpdate({ _id: requireId(req.params.id), user: req.userId, archivedAt: null },
-    billInput(req.body), { new: true });
+    billInput(req.body), { returnDocument: "after" });
   if (!bill) throw httpError(404, "Bill not found.");
   const today = dateKey();
   const scheduled = await Occurrence.find({ user: req.userId, bill: bill._id,

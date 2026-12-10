@@ -17,7 +17,7 @@ export const createBudget = endpoint(async (req, res) => {
     throw httpError(400, "Choose a valid budget month, category and amount.");
   }
   const budget = await Budget.findOneAndUpdate(key,
-    { limitAmount: major(minor, currency), currency }, { new: true, upsert: true }).populate("category");
+    { limitAmount: major(minor, currency), currency }, { returnDocument: "after", upsert: true }).populate("category");
   res.status(201).json({ budget });
 });
 

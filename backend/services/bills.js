@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { Bill, Occurrence, billCategories, intervals } from "../models/billModel.js";
 import Transaction from "../models/transactionModel.js";
-import { CURRENCIES, DAY, completedLedger, dateKey, httpError, incompletePaymentStatuses, isDay, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
+import { CURRENCIES, DAY, completedLedger, dateKey, eligibleLedgerPayments, httpError, incompletePaymentStatuses, isDay, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
 
 const monthSteps = { monthly: 1, quarterly: 3, annual: 12 };
 
@@ -74,9 +74,8 @@ export async function billSchedule(user, from, through, { materialize = false, a
     return billSchedule(user, from, through, { asOf });
   }
   const billsById = new Map(bills.map((bill) => [String(bill._id), bill]));
-  const { date: { $lte: cutoff }, ...eligiblePayments } = completedLedger(asOf);
   const storedById = new Map(stored.map((row) => [String(row._id), row]));
-  const linked = await Transaction.find({ user, ...eligiblePayments, type: "expense",
+  const linked = await Transaction.find({ user, ...eligibleLedgerPayments(), type: "expense",
     billOccurrence: { $in: stored.map((row) => row._id) } }).select("billOccurrence amount amountMinor currency date").lean();
   const payments = new Map();
   for (const tx of linked) {
@@ -85,7 +84,7 @@ export async function billSchedule(user, from, through, { materialize = false, a
     if (storedById.get(key)?.currency !== currency) continue;
     const amount = tx.amountMinor ?? toMinor(tx.amount, currency);
     const total = payments.get(key) ?? { completed: 0, scheduled: 0 };
-    if (tx.date <= cutoff) total.completed += amount;
+    if (tx.date <= asOf) total.completed += amount;
     else total.scheduled += amount;
     payments.set(key, total);
   }
