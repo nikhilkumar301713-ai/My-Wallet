@@ -5,7 +5,7 @@ export const moneyDigits = (currency) => new Intl.NumberFormat("en-IN", { style:
   .resolvedOptions().maximumFractionDigits;
 export const toMinor = (value, currency) => Math.round(Number(value) * 10 ** moneyDigits(currency));
 export const fromMinor = (value, currency) => value / 10 ** moneyDigits(currency);
-export const formatMoney = (value, currency) => new Intl.NumberFormat("en-IN", { style: "currency", currency })
+export const formatMoney = (value, currency, options) => new Intl.NumberFormat("en-IN", { style: "currency", currency, ...options })
   .format(fromMinor(value, currency));
 export const errorMessage = (error) =>
   typeof error.response?.data?.message === "string" ? error.response.data.message : "Could not complete the request.";

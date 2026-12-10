@@ -11,7 +11,7 @@ My Wallet tracks expenses, bills, budgets, and savings. This branch adds persona
 
 ## Screenshots
 
-These are browser screenshots captured with synthetic data. The payment screenshot shows a labeled simulation.
+These are browser screenshots captured with synthetic data. The [Phase 2 screenshot index](docs/screenshots/phase-2/README.md) contains all 17 redesigned web pages. The payment screenshot below shows a labeled simulation.
 
 <details open>
 <summary>Personalized expense categorization</summary>
@@ -81,6 +81,12 @@ These are browser screenshots captured with synthetic data. The payment screensh
    ```
 
 7. Open [http://localhost:5173](http://localhost:5173), create a local account, and sign in. If the API responds but sign-in fails, check that you opened the web app at `localhost:5173` and that `FRONTEND_URL` in `backend/.env` matches it.
+
+## Completed cash flow
+
+Dashboard, Analytics and Reports use the same completed transaction records for a matching date range. In **Transactions**, choose **Completed** to reconcile that list with the other pages, or **Scheduled** to find future entries. A scheduled entry contributes to completed totals when its timestamp arrives. Date filters use India Standard Time.
+
+The web app formats amounts in the transaction's own currency, using Indian digit grouping and the currency's fractional precision. Reports and charts keep currencies separate. CSV exports use machine-readable amounts and an explicit currency code.
 
 ## Try personalized categorization
 

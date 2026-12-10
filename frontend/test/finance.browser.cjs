@@ -219,6 +219,51 @@ async function capture(page, name) {
     await page.getByRole("button", { name: /Finance notifications/ }).click();
     await page.getByRole("heading", { name: "Finance notifications" }).waitFor();
     await page.keyboard.press("Escape");
+    const now = Date.now();
+    const tomorrow = new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10);
+    const start = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10);
+    await seed("/transactions", "POST", { merchant: "Checkpoint completed", type: "expense", currency: "INR",
+      category: category("Shopping"), amount: 1234.56, date: new Date(now - 100).toISOString() });
+    await seed("/transactions", "POST", { merchant: "Checkpoint scheduled", type: "expense", currency: "INR",
+      category: category("Shopping"), amount: 8000, date: new Date(now + 3_600_000).toISOString() });
+    await seed("/transactions", "POST", { merchant: "Checkpoint currency", type: "expense", currency: "EUR",
+      category: category("Shopping"), amount: 1234.56, date: new Date(now - 100).toISOString() });
+    const statementQuery = "&start=" + start + "&end=" + tomorrow;
+    const { totals, transactions } = await seed("/reports/statement?period=custom" + statementQuery, "GET");
+    const inr = totals.find((row) => row.currency === "INR");
+    const money = (minor) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(minor / 100);
+    const chooseRange = async () => {
+      await page.getByLabel("From", { exact: true }).fill(start);
+      await page.getByLabel("Through", { exact: true }).fill(tomorrow);
+    };
+    const assertMetrics = async () => {
+      for (const [key, amount] of [["Recorded income", inr.incomeMinor], ["Recorded expenses", inr.expenseMinor]]) {
+        await page.locator("article.metric-card").filter({ hasText: key }).getByText(money(amount), { exact: true }).waitFor();
+      }
+    };
+    for (const route of ["dashboard", "analytics", "reports"]) {
+      await page.goto(web + "/" + route);
+      await page.getByLabel("Period", { exact: true }).selectOption("custom");
+      await chooseRange();
+      await assertMetrics();
+      if (route === "reports") {
+        assert.equal(await page.getByLabel("Chart currency").inputValue(), "INR");
+        await page.locator("article.metric-card").filter({ hasText: "Net savings" })
+          .getByText(money(inr.savingsMinor), { exact: true }).waitFor();
+      } else {
+        await page.getByText(money(inr.savingsMinor), { exact: true }).and(page.locator(".hero-total")).waitFor();
+      }
+    }
+    await page.goto(web + "/transactions");
+    await page.getByRole("row").filter({ hasText: "Checkpoint scheduled" }).getByText("Scheduled", { exact: true }).waitFor();
+    await chooseRange();
+    await page.getByLabel("Status", { exact: true }).selectOption("completed");
+    await page.getByText(transactions.length + " matching records").waitFor();
+    assert.equal(await page.getByRole("row").filter({ hasText: "Checkpoint scheduled" }).count(), 0);
+    await page.getByRole("row").filter({ hasText: "Checkpoint completed" }).getByText("−" + money(123456)).waitFor();
+    const euros = new Intl.NumberFormat("en-IN", { style: "currency", currency: "EUR" }).format(1234.56);
+    await page.getByRole("row").filter({ hasText: "Checkpoint currency" }).getByText("−" + euros).waitFor();
+
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
     await page.getByRole("link", { name: "Analytics", exact: true }).click();
     await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
@@ -235,7 +280,7 @@ async function capture(page, name) {
     await page.getByRole("dialog").getByRole("link", { name: "Help" }).click();
     await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports.");
   } catch (error) {
     if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
     throw error;
