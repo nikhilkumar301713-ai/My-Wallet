@@ -1,144 +1,185 @@
-import { useState } from "react";
-import { useSelector } from "react-redux";
+import { useEffect, useState } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Download, Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Plus, Search } from "lucide-react";
-import { useTransactions } from "../customHooks/useTransactions.js";
 import { useCategories } from "../customHooks/useCategories.js";
-import axiosInstance from "../utils/axiosInstance.js";
-import TransactionRow from "../components/TransactionRow.jsx";
+import useWalletData from "../customHooks/useWalletData.js";
+import api from "../utils/axiosInstance.js";
+import { downloadFile, errorMessage, formatMoney, indiaDay, toMinor } from "../utils/finance.js";
+import { categoryIcon, displayDate, displayTime, prettyName, transactionTitle } from "../utils/presentation.js";
+import { Empty, PageHeading, Panel, Status } from "../components/Design.jsx";
 import Modal from "../components/Modal.jsx";
 
-const Transactions = () => {
-  const [filters, setFilters] = useState({ search: "", type: "", category: "" });
-  const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ type: "expense", amount: "", category: "", note: "", date: "" });
+const initial = { type: "", category: "", startDate: "", endDate: "", paymentApp: "", status: "", currency: "", sort: "-date" };
+const pageSize = 20;
+const paymentOptions = ["Google Pay", "PhonePe", "Paytm", "BHIM"];
+const currencyOptions = Intl.supportedValuesOf("currency");
+const toneFor = (status) => status === "successful" ? "positive" : status === "failed" ? "negative" :
+  status === "pending" ? "warning" : "neutral";
 
-  const { loading, refetch } = useTransactions(filters);
-  const { items } = useSelector((state) => state.transactions);
-  const { categories } = useCategories(form.type);
+function Price({ row }) {
+  const currency = row.currency || "USD";
+  return <span className={row.type === "income" ? "tone-positive" : ""}>
+    {row.type === "income" ? "+" : "−"}{formatMoney(row.amountMinor ?? toMinor(row.amount, currency), currency)}
+  </span>;
+}
 
-  const handleDelete = async (id) => {
+function CategoryMark({ row }) {
+  const Icon = categoryIcon(row.category?.name);
+  return <span className={"category-mark" + (row.type === "expense" ? " is-expense" : "")}><Icon size={17} /></span>;
+}
+
+function RowActions({ row, detail, edit, remove }) {
+  const title = transactionTitle(row);
+  return <div className="row-actions">
+    <button onClick={() => detail(row)} title="View details" aria-label={"View " + title}><Eye size={15} /></button>
+    <button onClick={() => edit(row.type, row)} title="Edit transaction" aria-label={"Edit " + title}><Pencil size={15} /></button>
+    <button onClick={() => remove(row)} title="Delete transaction" aria-label={"Delete " + title}><Trash2 size={15} /></button>
+  </div>;
+}
+
+function TransactionDetails({ row, close, edit }) {
+  const currency = row.currency || "USD";
+  const entries = [
+    ["Amount", <Price row={row} />], ["Currency", currency], ["Type", prettyName(row.type)],
+    ["Category", row.category?.name || "Uncategorized"], ["Recorded at", displayDate(indiaDay(new Date(row.date))) + " · " + displayTime(row.date) + " IST"],
+    ["Payment method", row.paymentMethod || "—"], ["Payment app", row.paymentApp || "—"],
+    ["Source", row.source === "notification" ? "Android notification" : "Manual"], ["Status", prettyName(row.paymentStatus || "recorded")],
+    ["Transaction reference", row.reference || "—"], ["Tags", row.tags?.join(", ") || "—"], ["Notes", row.note || "—"],
+  ];
+  return <Modal title={transactionTitle(row)} onClose={close}>
+    <div className="wallet-finance"><dl className="details-grid">
+      {entries.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+    </dl><div className="wallet-actions form-footer"><button onClick={close}>Close</button>
+      <button className="wallet-primary" onClick={() => { close(); edit(row.type, row); }}>Edit transaction</button></div></div>
+  </Modal>;
+}
+
+export default function Transactions() {
+  const { openEntry, revision, invalidate } = useOutletContext();
+  const [params, setParams] = useSearchParams();
+  const search = params.get("q") || "";
+  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(initial);
+  const [detail, setDetail] = useState(null);
+  const [deletion, setDeletion] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const { categories } = useCategories();
+  const validDates = !filters.startDate || !filters.endDate || filters.startDate <= filters.endDate;
+  const queries = new URLSearchParams(Object.entries({ search, ...filters }).filter(([, value]) => value));
+  const query = queries.toString();
+  const result = useWalletData(validDates ? "/transactions?" + query + "&page=" + page + "&limit=" + pageSize : null, revision, 35_000);
+  const rows = result.data?.transactions || [];
+  const total = result.data?.total ?? 0;
+  const pages = result.data?.totalPages || 1;
+  const update = (name, value) => { setPage(1); setFilters((current) => ({ ...current, [name]: value,
+    ...(name === "type" ? { category: "" } : {}) })); };
+  const searchFor = (value) => { setPage(1); setParams(value ? { q: value } : {}, { replace: true }); };
+  useEffect(() => { setPage(1); }, [search]);
+  useEffect(() => {
+    if (!result.loading && result.data && page > pages) setPage(pages);
+  }, [page, pages, result.loading, result.data]);
+
+  async function exportCsv() {
+    setBusy(true);
     try {
-      await axiosInstance.delete(`/transactions/${id}`);
+      const { data } = await api.get("/transactions/export?" + query, { responseType: "blob" });
+      downloadFile(data, "my-wallet-transactions.csv");
+    } catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await api.delete("/transactions/" + deletion._id);
+      setDeletion(null);
+      invalidate();
       toast.success("Transaction deleted");
-      refetch();
-    } catch (error) {
-      toast.error("Failed to delete transaction");
-    }
-  };
+    } catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
 
-  const handleAdd = async (e) => {
-    e.preventDefault();
-    try {
-      await axiosInstance.post("/transactions", form);
-      toast.success("Transaction added");
-      setShowModal(false);
-      setForm({ type: "expense", amount: "", category: "", note: "", date: "" });
-      refetch();
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to add transaction");
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Transactions</h1>
-        <button
-          onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium"
-        >
-          <Plus size={16} /> Add Transaction
-        </button>
+  return <div className="wallet-finance">
+    <PageHeading title="Transactions" description="Search, review and organize your recorded wallet activity."
+      actions={<><button disabled={busy || result.loading || !validDates || total === 0} onClick={exportCsv}>
+        <Download size={16} /> Export CSV</button><button className="wallet-primary" onClick={() => openEntry("expense")}>
+        <Plus size={16} /> Add transaction</button></>} />
+    <Panel className="transaction-filters">
+      <div className="wallet-fields">
+        <label className="filter-search">Search<input maxLength={100} type="search" value={search} placeholder="Merchant, category, reference, notes or tags"
+          onChange={(event) => searchFor(event.target.value)} /></label>
+        <label>Type<select value={filters.type} onChange={(event) => update("type", event.target.value)}>
+          <option value="">All types</option><option value="income">Income</option><option value="expense">Expense</option>
+        </select></label>
+        <label>Category<select value={filters.category} onChange={(event) => update("category", event.target.value)}>
+          <option value="">All categories</option>
+          {categories.filter((row) => !filters.type || row.type === filters.type).map((row) => <option key={row._id} value={row._id}>{row.name}</option>)}
+        </select></label>
+        <label>Sort<select value={filters.sort} onChange={(event) => update("sort", event.target.value)}>
+          <option value="-date">Newest first</option><option value="date">Oldest first</option>
+          <option value="-amount">Highest recorded amount</option><option value="amount">Lowest recorded amount</option>
+        </select></label>
       </div>
-
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
-          <input
-            placeholder="Search notes..."
-            value={filters.search}
-            onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent text-sm"
-          />
+      <div className="wallet-fields">
+        <label>From<input type="date" value={filters.startDate} max={filters.endDate || undefined}
+          onChange={(event) => update("startDate", event.target.value)} /></label>
+        <label>Through<input type="date" value={filters.endDate} min={filters.startDate || undefined}
+          onChange={(event) => update("endDate", event.target.value)} /></label>
+        <label>Payment app<select value={filters.paymentApp} onChange={(event) => update("paymentApp", event.target.value)}>
+          <option value="">All payment apps</option><option value="none">No payment app</option>
+          {[...new Set([...paymentOptions, ...(result.data?.paymentApps || []), filters.paymentApp].filter((item) => item && item !== "none"))].map((app) =>
+            <option key={app}>{app}</option>)}
+        </select></label>
+        <label>Status<select value={filters.status} onChange={(event) => update("status", event.target.value)}>
+          <option value="">All statuses</option>{["recorded", "successful", "pending", "failed", "refunded", "reversed"].map((status) =>
+            <option key={status} value={status}>{prettyName(status)}</option>)}
+        </select></label>
+        <label>Currency<select value={filters.currency} onChange={(event) => update("currency", event.target.value)}>
+          <option value="">All currencies</option>{currencyOptions.map((code) => <option key={code}>{code}</option>)}
+        </select></label>
+        <button onClick={() => { setFilters(initial); searchFor(""); }}>Clear filters</button>
+      </div>
+      {!validDates && <p className="wallet-error" role="alert">Choose a start date on or before the end date.</p>}
+    </Panel>
+    <Panel title="Transaction history" description={result.loading ? undefined : total.toLocaleString("en-IN") + " matching records"}>
+      {result.error && <p className="wallet-error" role="alert">{result.error}</p>}
+      {result.loading ? <p role="status">Loading transactions…</p> : rows.length ? <>
+        <div className="wallet-table tx-desktop"><table className="tx-table">
+          <thead><tr><th>Merchant / category</th><th>Date and time</th><th>Payment / source</th><th>Status</th><th>Amount</th><th scope="col">Actions</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row._id}>
+            <td><div className="merchant-cell"><CategoryMark row={row} /><div><strong>{transactionTitle(row)}</strong>
+              <small>{row.category?.name || "Uncategorized"}{row.note && row.merchant ? " · " + row.note : ""}</small>
+              {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}</div></div></td>
+            <td>{displayDate(indiaDay(new Date(row.date)))}<small>{displayTime(row.date)} IST</small></td>
+            <td>{row.paymentApp || prettyName(row.paymentMethod)}<small>{row.source === "notification" ? "Android notification" : "Manual"} · {prettyName(row.type)}</small></td>
+            <td><Status tone={toneFor(row.paymentStatus)}>{prettyName(row.paymentStatus || "recorded")}</Status></td>
+            <td className="amount-cell"><Price row={row} /></td><td><RowActions row={row} detail={setDetail} edit={openEntry} remove={setDeletion} /></td>
+          </tr>)}</tbody>
+        </table></div>
+        <ul className="transaction-card-list">{rows.map((row) => <li className="transaction-card" key={row._id}>
+          <CategoryMark row={row} /><div><strong className="ledger-name">{transactionTitle(row)}</strong>
+            <small>{row.category?.name || "Uncategorized"} · {displayDate(indiaDay(new Date(row.date)))}</small>
+            <small>{displayTime(row.date)} IST · {row.paymentApp || prettyName(row.paymentMethod)} · {row.source === "notification" ? "Android" : "Manual"}</small>
+            {row.note && row.merchant && <small>{row.note}</small>}
+            {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}
+          </div><div className="transaction-mobile-amount"><Price row={row} /><br />
+            <Status tone={toneFor(row.paymentStatus)}>{prettyName(row.paymentStatus || "recorded")}</Status></div>
+          <RowActions row={row} detail={setDetail} edit={openEntry} remove={setDeletion} />
+        </li>)}</ul>
+        <div className="wallet-pagination">
+          <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}</span>
+          <div className="wallet-actions"><button disabled={page <= 1} aria-label="Previous page" onClick={() => setPage(page - 1)}>
+            <ChevronLeft size={15} /></button><span>Page {page} of {pages}</span><button disabled={page >= pages}
+            aria-label="Next page" onClick={() => setPage(page + 1)}><ChevronRight size={15} /></button></div>
         </div>
-        <select
-          value={filters.type}
-          onChange={(e) => setFilters({ ...filters, type: e.target.value })}
-          className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent text-sm"
-        >
-          <option value="">All types</option>
-          <option value="income">Income</option>
-          <option value="expense">Expense</option>
-        </select>
-      </div>
-
-      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
-        {loading ? (
-          <p className="text-sm text-gray-400">Loading...</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-gray-400 text-center py-8">No transactions found.</p>
-        ) : (
-          items.map((t) => <TransactionRow key={t._id} transaction={t} onDelete={handleDelete} />)
-        )}
-      </div>
-
-      {showModal && (
-        <Modal title="Add Transaction" onClose={() => setShowModal(false)}>
-          <form onSubmit={handleAdd} className="space-y-3">
-            <select
-              value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value, category: "" })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-            >
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-            </select>
-            <input
-              type="number"
-              step="0.01"
-              placeholder="Amount"
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
-              required
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-            />
-            <select
-              value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-              required
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-            >
-              <option value="">Select category</option>
-              {categories.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={form.date}
-              onChange={(e) => setForm({ ...form, date: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-            />
-            <input
-              placeholder="Note (optional)"
-              value={form.note}
-              onChange={(e) => setForm({ ...form, note: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-            />
-            <button
-              type="submit"
-              className="w-full bg-primary-600 hover:bg-primary-700 text-white py-2.5 rounded-lg font-medium"
-            >
-              Save Transaction
-            </button>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-};
-
-export default Transactions;
+      </> : <Empty icon={Search} title="No transactions match">Try another filter or add a transaction.</Empty>}
+    </Panel>
+    {detail && <TransactionDetails row={detail} close={() => setDetail(null)} edit={openEntry} />}
+    {deletion && <Modal title="Delete transaction" onClose={() => setDeletion(null)}>
+      <div className="wallet-finance"><p>Delete <strong>{transactionTitle(deletion)}</strong> from your recorded activity? This also updates wallet totals.</p>
+        <div className="wallet-actions form-footer"><button onClick={() => setDeletion(null)}>Cancel</button>
+          <button className="wallet-danger" disabled={busy} onClick={remove}>{busy ? "Deleting…" : "Delete transaction"}</button></div></div>
+    </Modal>}
+  </div>;
+}

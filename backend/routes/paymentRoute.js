@@ -16,6 +16,9 @@ const deviceAuth = endpoint(async (req, res, next) => {
   if (!token) throw httpError(401, "Pair this Android device in Link Payment Apps.");
   const device = await PaymentDevice.findOne({ digest: digest(token), expiresAt: { $gt: new Date() } }).lean();
   if (!device) throw httpError(401, "Device access expired or was revoked.");
+  if (!device.lastSeenAt || Date.now() - +device.lastSeenAt > 60_000) {
+    await PaymentDevice.updateOne({ _id: device._id }, { $max: { lastSeenAt: new Date() } });
+  }
   req.userId = device.user;
   req.deviceId = device._id;
   next();
@@ -23,7 +26,10 @@ const deviceAuth = endpoint(async (req, res, next) => {
 
 router.use("/device", deviceAuth);
 
-router.get("/device/session", (req, res) => res.json({ userId: req.userId }));
+router.get("/device/session", endpoint(async (req, res) => {
+  await PaymentDevice.updateOne({ _id: req.deviceId, pairedAt: null }, { $set: { pairedAt: new Date() } });
+  res.json({ userId: req.userId });
+}));
 router.delete("/device/session", endpoint(async (req, res) => {
   await PaymentDevice.deleteOne({ _id: req.deviceId, user: req.userId });
   res.sendStatus(204);
@@ -53,13 +59,21 @@ router.use(isAuth);
 router.get("/", endpoint(async (req, res) => {
   const before = req.query.before;
   const filter = { user: req.userId };
+  if (req.query.view === "demo") filter.simulated = true;
+  if (req.query.view === "history" || req.query.view === "reviews") filter.simulated = false;
+  if (req.query.view === "reviews") {
+    filter.outcome = "recorded";
+    filter.transaction = { $in: await Transaction.distinct("_id", {
+      user: req.userId, source: "notification", categoryReview: "pending",
+    }) };
+  }
   if (before) filter._id = { $lt: requireId(before) };
   const [history, devices, apps, demo] = await Promise.all([
     Detection.find(filter).sort({ _id: -1 }).limit(51)
       .populate({ path: "transaction", populate: { path: "category" } }).lean(),
-    PaymentDevice.find({ user: req.userId, expiresAt: { $gt: new Date() } }).select("createdAt expiresAt").lean(),
+    PaymentDevice.find({ user: req.userId, expiresAt: { $gt: new Date() } }).select("createdAt expiresAt pairedAt lastSeenAt").lean(),
     Detection.aggregate([{ $match: { user: req.userId, simulated: false } }, {
-      $group: { _id: "$app", latest: { $max: "$observedAt" },
+      $group: { _id: "$app", latest: { $max: "$observedAt" }, detections: { $sum: 1 },
         recorded: { $sum: { $cond: [{ $eq: ["$outcome", "recorded"] }, 1, 0] } } },
     }]),
     Transaction.aggregate([{ $match: { user: req.userId, source: "simulation" } },

@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { Link } from "react-router-dom";
 import axios from "../utils/axiosInstance.js";
 
 export default function FinanceInbox() {
   const [open, setOpen] = useState(false);
+  const container = useRef(null);
+  const toggle = useRef(null);
   const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -16,9 +18,20 @@ export default function FinanceInbox() {
     const timer = setInterval(refresh, 60_000);
     return () => { clearInterval(timer); controller.abort(); };
   }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (event) => { if (!container.current?.contains(event.target)) setOpen(false); };
+    const escape = (event) => { if (event.key === "Escape") { setOpen(false); toggle.current?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
   const unread = items.filter((item) => !item.read).length;
-  return <div className="wallet-inbox no-print">
-    <button aria-label={"Finance notifications" + (unread ? ", " + unread + " unread" : "")} aria-expanded={open}
+  return <div ref={container} className="wallet-inbox no-print">
+    <button ref={toggle} aria-label={"Finance notifications" + (unread ? ", " + unread + " unread" : "")} aria-expanded={open}
       onClick={() => setOpen((value) => !value)}><Bell size={18} />{unread > 0 && <strong>{unread}</strong>}</button>
     {open && <section className="wallet-panel wallet-finance"><h2>Finance notifications</h2>
       {error && <p role="alert">{error}</p>}

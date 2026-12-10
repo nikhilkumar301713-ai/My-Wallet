@@ -10,7 +10,7 @@ const money = (minor, currency) => currency + " " +
 const regularFont = fileURLToPath(new URL("../assets/NotoSansDevanagari.ttf", import.meta.url));
 const localTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour12: false,
   hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const csvCell = (value) => {
+export const csvCell = (value) => {
   const text = String(value ?? "");
   const safe = /^[\s\uFEFF]*[=+@\-\t\r\n]/.test(text) && typeof value !== "number" && !/^-?\d+(?:\.\d+)?$/.test(text) ?
     "'" + text : text;

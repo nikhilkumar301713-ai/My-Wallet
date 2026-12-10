@@ -1,104 +1,69 @@
 import { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { Link } from "react-router-dom";
+import { Moon, Sun } from "lucide-react";
 import toast from "react-hot-toast";
-import axiosInstance from "../utils/axiosInstance.js";
+import axios from "../utils/axiosInstance.js";
 import { setUser } from "../redux/userSlice.js";
+import { toggleTheme } from "../redux/themeSlice.js";
+import { PageHeading, Panel } from "../components/Design.jsx";
+import { errorMessage } from "../utils/finance.js";
 
-const CURRENCIES = ["USD", "EUR", "INR", "GBP", "JPY", "AUD", "CAD"];
-
-const Settings = () => {
-  const { currentUser } = useSelector((state) => state.user);
+const currencies = Intl.supportedValuesOf("currency");
+export default function Settings({ profile = false }) {
+  const user = useSelector((state) => state.user.currentUser);
+  const dark = useSelector((state) => state.theme.darkMode);
   const dispatch = useDispatch();
-  const [name, setName] = useState(currentUser?.name || "");
-  const [currency, setCurrency] = useState(currentUser?.currency || "USD");
+  const [name, setName] = useState(user?.name || "");
+  const [currency, setCurrency] = useState(user?.currency || "USD");
   const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "" });
+  const [busy, setBusy] = useState(false);
 
-  const handleProfileUpdate = async (e) => {
-    e.preventDefault();
-    try {
-      const { data } = await axiosInstance.put("/user/profile", { name, currency });
-      dispatch(setUser(data.user));
-      toast.success("Profile updated");
-    } catch (error) {
-      toast.error("Failed to update profile");
-    }
-  };
+  async function update(event, handler, message) {
+    event.preventDefault();
+    setBusy(true);
+    try { await handler(); toast.success(message); }
+    catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
 
-  const handlePasswordChange = async (e) => {
-    e.preventDefault();
-    try {
-      await axiosInstance.put("/user/change-password", passwords);
-      toast.success("Password changed");
-      setPasswords({ currentPassword: "", newPassword: "" });
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to change password");
-    }
-  };
-
-  return (
-    <div className="space-y-6 max-w-xl">
-      <h1 className="text-xl font-semibold">Settings</h1>
-
-      <form
-        onSubmit={handleProfileUpdate}
-        className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-5 space-y-3"
-      >
-        <h2 className="font-semibold mb-2">Profile</h2>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Full name"
-          className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-        />
-        <select
-          value={currency}
-          onChange={(e) => setCurrency(e.target.value)}
-          className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-        >
-          {CURRENCIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <button
-          type="submit"
-          className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium"
-        >
-          Save Profile
-        </button>
+  return <div className="wallet-finance">
+    <PageHeading title={profile ? "Profile" : "Settings"}
+      description={profile ? "Manage your account name and preferred currency." : "Manage appearance and account security."} />
+    {profile ? <Panel title="Account details" description={user?.email}>
+      <form className="wallet-finance entry-form" onSubmit={(event) => update(event, async () => {
+        const { data } = await axios.put("/user/profile", { name, currency });
+        dispatch(setUser(data.user));
+      }, "Profile updated")}>
+        <div className="entry-fields">
+          <label>Full name<input value={name} required maxLength={100} autoComplete="name" onChange={(event) => setName(event.target.value)} /></label>
+          <label>Preferred currency<select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            {currencies.map((code) => <option key={code}>{code}</option>)}
+          </select></label>
+        </div>
+        <div className="wallet-actions"><button className="wallet-primary" disabled={busy}>Save profile</button></div>
       </form>
-
-      {currentUser?.authProvider === "local" && (
-        <form
-          onSubmit={handlePasswordChange}
-          className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-5 space-y-3"
-        >
-          <h2 className="font-semibold mb-2">Change Password</h2>
-          <input
-            type="password"
-            placeholder="Current password"
-            value={passwords.currentPassword}
-            onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-          />
-          <input
-            type="password"
-            placeholder="New password"
-            value={passwords.newPassword}
-            onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent"
-          />
-          <button
-            type="submit"
-            className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium"
-          >
-            Update Password
-          </button>
+    </Panel> : <>
+      <Panel title="Appearance" description="Choose the theme for this browser.">
+        <button onClick={() => dispatch(toggleTheme())}>{dark ? <Sun size={16} /> : <Moon size={16} />}
+          {dark ? "Switch to light theme" : "Switch to dark theme"}</button>
+      </Panel>
+      <Panel title="Account preferences" description="Change your name and wallet display currency."
+        action={<Link to="/profile" className="wallet-secondary">Open profile</Link>} />
+      {user?.authProvider === "local" && <Panel title="Change password">
+        <form className="wallet-finance entry-form" onSubmit={(event) => update(event, async () => {
+          await axios.put("/user/change-password", passwords);
+          setPasswords({ currentPassword: "", newPassword: "" });
+        }, "Password changed")}>
+          <div className="entry-fields">
+            <label>Current password<input type="password" autoComplete="current-password" required value={passwords.currentPassword}
+              onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} /></label>
+            <label>New password<input type="password" autoComplete="new-password" required value={passwords.newPassword}
+              onChange={(event) => setPasswords({ ...passwords, newPassword: event.target.value })} /></label>
+          </div>
+          <div className="wallet-actions"><button className="wallet-primary" disabled={busy}>Update password</button></div>
         </form>
-      )}
-    </div>
-  );
-};
-
-export default Settings;
+      </Panel>}
+    </>}
+  </div>;
+}

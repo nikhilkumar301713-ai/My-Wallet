@@ -1,18 +1,21 @@
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
-const Modal = ({ title, onClose, children }) => (
-  <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-    <div className="bg-white dark:bg-gray-900 rounded-xl w-full max-w-md p-6 relative">
-      <button
-        onClick={onClose}
-        className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-      >
-        <X size={18} />
-      </button>
-      <h2 className="text-lg font-semibold mb-4">{title}</h2>
-      {children}
+export default function Modal({ title, onClose, children }) {
+  const id = useId();
+  const dialog = useRef(null);
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => { if (node.open) node.close(); };
+  }, []);
+  return <dialog ref={dialog} className="wallet-modal" aria-labelledby={id} onCancel={(event) => {
+    event.preventDefault();
+    onClose();
+  }}>
+    <div className="modal-heading"><h2 id={id}>{title}</h2>
+      <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={19} /></button>
     </div>
-  </div>
-);
-
-export default Modal;
+    {children}
+  </dialog>;
+}

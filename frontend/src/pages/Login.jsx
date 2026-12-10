@@ -45,8 +45,8 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 via-gray-100 to-primary-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 px-4">
-      <div className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl shadow-softLg border border-gray-200 dark:border-gray-800 p-8 animate-popIn">
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-950 px-4">
+      <div className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl shadow-softLg border border-gray-200 dark:border-gray-800 p-8 ">
         <div className="flex items-center gap-2 justify-center mb-6">
           <div className="w-11 h-11 rounded-xl bg-primary-600 flex items-center justify-center shadow-soft">
             <Wallet className="text-white" size={22} />
@@ -71,7 +71,7 @@ const Login = () => {
             <input
               name="email"
               type="email"
-              placeholder="Email address"
+              aria-label="Email address" placeholder="Email address"
               value={form.email}
               onChange={handleChange}
               required
@@ -87,7 +87,7 @@ const Login = () => {
             <input
               name="password"
               type={showPassword ? "text" : "password"}
-              placeholder="Password"
+              aria-label="Password" placeholder="Password"
               value={form.password}
               onChange={handleChange}
               required

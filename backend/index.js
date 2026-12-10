@@ -19,6 +19,7 @@ import budgetRoute from "./routes/budgetRoute.js";
 import goalRoute from "./routes/goalRoute.js";
 import reportRoute from "./routes/reportRoute.js";
 import aiRoute from "./routes/aiRoute.js";
+import categorizationRoute from "./routes/categorizationRoute.js";
 
 import billRoute from "./routes/billRoute.js";
 import paymentRoute from "./routes/paymentRoute.js";
@@ -59,6 +60,7 @@ app.use("/api/budgets", budgetRoute);
 app.use("/api/goals", goalRoute);
 app.use("/api/reports", reportRoute);
 app.use("/api/ai", aiRoute);
+app.use("/api/categorization", categorizationRoute);
 
 app.use("/api/bills", billRoute);
 app.use("/api/payments", paymentRoute);

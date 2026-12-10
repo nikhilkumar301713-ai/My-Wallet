@@ -1,82 +1,48 @@
-/* @tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-body {
-  @apply bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 transition-colors duration-200;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-}
-::-webkit-scrollbar-thumb {
-  @apply bg-gray-300 dark:bg-gray-700 rounded-full;
-} */
-
-
-@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap");
-
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700;750&display=swap");
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-html {
-  scroll-behavior: smooth;
+:root {
+  color-scheme: light;
+  --navy: #0f172a;
+  --accent: #059669;
+  --action: #047857;
+  --canvas: #f8fafc;
+  --surface: #fff;
+  --subtle: #f1f5f9;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --positive: #047857;
+  --negative: #dc2626;
+  --warning: #a45105;
+  --green-tint: #ecfdf5;
+  --red-tint: #fef2f2;
+  --amber-tint: #fff7ed;
+  --shadow: 0 1px 2px #0f172a0a, 0 8px 24px #0f172a06;
+  --radius: 14px;
 }
-
-body {
-  font-family: "Poppins", ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
+.dark {
+  color-scheme: dark;
+  --canvas: #0b1120;
+  --surface: #111b2d;
+  --subtle: #182437;
+  --ink: #eef4fc;
+  --muted: #a7b6ca;
+  --border: #2b3950;
+  --action: #047857;
+  --accent: #34d399;
+  --positive: #6ee7b7;
+  --negative: #fda4af;
+  --warning: #fcd38b;
+  --green-tint: #123528;
+  --red-tint: #3d202b;
+  --amber-tint: #3a2b1c;
+  --shadow: 0 2px 12px #0002;
 }
-
-/* Subtle lift-on-hover for every card in the app (StatCard, BudgetCard,
-   GoalCard, form panels, etc.) — they all already use rounded-xl + border,
-   so this applies app-wide with zero component changes. */
-.rounded-xl.border {
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-.rounded-xl.border:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(69, 43, 21, 0.1);
-}
-
-/* Smooth color/background transitions app-wide, including dark mode toggle */
-* {
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease;
-}
-
-/* Custom scrollbar in the warm palette */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #D8BF97;
-  border-radius: 8px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #B79A6E;
-}
-.dark ::-webkit-scrollbar-thumb {
-  background: #4E4130;
-}
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #6E5A40;
-}
-
-.page-enter {
-  animation: fadeIn 0.35s ease-out;
-}
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
+body { background: var(--canvas); color: var(--ink); font-family: Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+input, select, textarea { color: inherit; }
+svg { flex-shrink: 0; }
+a, button, summary { -webkit-tap-highlight-color: transparent; }

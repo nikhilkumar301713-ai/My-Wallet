@@ -7,6 +7,7 @@ import { app } from "../index.js";
 import User from "../models/userModel.js";
 import Transaction from "../models/transactionModel.js";
 import { runFinanceJobs } from "../services/financeWorker.js";
+import { categorize } from "../services/categorization.js";
 import { paymentApps } from "../services/payments.js";
 import { dateKey, dateStart, plusDays } from "../utils/ledger.js";
 
@@ -59,6 +60,9 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   const device = await call("/payments/devices", { token, method: "POST" }, 201);
   const deviceToken = device.token;
   assert.equal((await call("/payments/device/session", { token: deviceToken })).userId, alice.user._id);
+  const pairedDevice = (await call("/payments", { token })).devices.find((item) => item._id === device.id);
+  assert.ok(pairedDevice.pairedAt);
+  assert.ok(pairedDevice.lastSeenAt);
   await call("/reports/statement", { token: deviceToken }, 401);
   const getRows = (state = token) => call("/bills?from=" + today + "&through=" + today, { token: state });
   assert.equal((await getRows(bob.token)).occurrences.length, 0);
@@ -75,6 +79,10 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   assert.equal((await send({ ...payment, eventId: "synthetic-payment-id-3", status: "failed" })).transaction, undefined);
   assert.equal((await send({ ...payment, eventId: "synthetic-payment-id-4", status: "pending" })).transaction, undefined);
   await call("/payments/simulate", { token, method: "POST", body: payment }, 201);
+  const pending = await call("/payments?view=reviews", { token });
+  assert.equal(pending.history.length, 1);
+  assert.equal(pending.history[0].simulated, false);
+  assert.ok((await call("/payments?view=demo", { token })).history.every((entry) => entry.simulated));
   await call("/payments/review/" + tx._id, { token: bob.token, method: "PUT", body: { action: "confirmed" } }, 404);
   await call("/payments/device/review/" + tx._id, { token: deviceToken, method: "PUT",
     body: { action: "confirmed", category: category._id } });
@@ -85,6 +93,80 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     .filter((item) => item.key.includes(String(bill._id) + ":" + today)).length, 0);
   assert.equal((await call("/budgets?year=" + year + "&month=" + month, { token })).budgets[0].spent, 899);
   assert.equal((await call("/transactions/summary?year=" + year + "&month=" + month, { token })).expense, 899);
+
+  assert.equal((await call("/payments?view=reviews", { token })).history.length, 0);
+  await call("/transactions/" + tx._id, { method: "PUT", token, body: { tags: ["household", "household", " utilities "] } });
+  const filters = "&paymentApp=" + encodeURIComponent(tx.paymentApp) + "&status=successful&startDate=" + today + "&endDate=" + today;
+  for (const term of [tx.reference, "Example Broadband", "household", category.name]) {
+    const filtered = await call("/transactions?search=" + encodeURIComponent(term) + filters, { token });
+    assert.deepEqual(filtered.transactions.map((entry) => entry._id), [tx._id]);
+    assert.deepEqual(filtered.transactions[0].tags, ["household", "utilities"]);
+  }
+  assert.equal((await call("/transactions?search=household", { token: bob.token })).total, 0);
+  const txCsv = await call("/transactions/export?search=household" + filters, { token });
+  assert.match(txCsv.toString(), /"Timestamp \(UTC\)".*"Tags"/);
+  assert.match(txCsv.toString(), /household, utilities/);
+  assert.doesNotMatch(txCsv.toString(), /Salary/);
+
+  await t.test("local model, review, personalization and simulation isolation", async () => {
+    const predictOptions = (body, owner = token) => ({ method: "POST", token: owner, body });
+    const predict = async (body, owner = token) =>
+      (await call("/categorization/predict", predictOptions(body, owner))).suggestion;
+    const preview = { merchant: "Zomato", description: "restaurant dinner meal delivery", amount: 350, currency: "INR", method: "UPI" };
+    await call("/categorization/predict", predictOptions(preview, ""), 401);
+    await call("/categorization/predict", predictOptions({ ...preview, amount: -1 }), 400);
+    assert.equal((await predict(preview)).category.name, "Food & Dining");
+    assert.equal((await predict(preview)).source, "model");
+    const unknown = await predict({ merchant: "ZXQQZZ", description: "UPI 12345", amount: 35 });
+    assert.equal(unknown.confidence, "review");
+    assert.equal(unknown.category.name, "Other");
+
+    const manual = async (body) => (await call("/transactions", { token, method: "POST",
+      body: { type: "expense", ...body, note: body.description } }, 201)).transaction;
+    const reviewable = await manual({ merchant: "ZXQQZZ", amount: 45, currency: "INR" });
+    assert.equal(reviewable.categoryReview, "pending");
+    assert.ok((await call("/categorization", { token })).pending.some((row) => row._id === reviewable._id));
+    const verified = await call("/transactions/" + reviewable._id, { token, method: "PUT",
+      body: { confirmCategory: true } });
+    assert.equal(verified.transaction.categoryReview, "confirmed");
+    const office = (await call("/user/categories", { token, method: "POST",
+      body: { name: "Office Expenses", type: "expense" } }, 201)).category;
+    const demo = await call("/payments/simulate", { token, method: "POST", body: { ...payment, merchant: "Zomato" } }, 201);
+    await call("/payments/review/" + demo.transaction._id, { token, method: "PUT",
+      body: { action: "confirmed", category: office._id } });
+    assert.equal((await predict(preview)).source, "model");
+    const variants = ["Zomato", "ZOMATO!!", "  Zomato  ", "Ｚｏｍａｔｏ"];
+    const matches = async (owner) => {
+      const guesses = await Promise.all(variants.map((merchant) => predict({ ...preview, merchant }, owner)));
+      return guesses.filter((row) => row.category.name === "Office Expenses").length;
+    };
+    assert.equal(await matches(token), 0);
+    const original = await manual(preview);
+    assert.equal(original.category.name, "Food & Dining");
+    await call("/transactions/" + original._id, { token, method: "PUT", body: { category: office._id } });
+    assert.equal(await matches(token), 4);
+    assert.equal(await matches(bob.token), 0);
+    assert.equal((await predict(preview)).globalLabel, "Food & Dining");
+    const paymentWithPreference = await send({ ...payment, eventId: "synthetic-payment-personalized",
+      reference: "123456789013", merchant: "Zomato" });
+    assert.equal(paymentWithPreference.transaction.categorization.source, "personalized");
+    assert.equal(paymentWithPreference.transaction.category.name, "Office Expenses");
+    await call("/payments/device/review/" + paymentWithPreference.transaction._id, { token: deviceToken, method: "PUT",
+      body: { action: "confirmed", category: category._id } });
+    assert.equal((await predict(preview)).category.name, "Bills & Utilities");
+    const activity = await call("/categorization", { token });
+    assert.equal(activity.corrections.length, 2);
+    assert.equal(activity.preferences[0].category, "Bills & Utilities");
+    assert.equal((await call("/categorization", { token: bob.token })).corrections.length, 0);
+    assert.equal(activity.model.testRows, 450);
+    const outage = await categorize(bob.user._id, { merchant: "Uber" }, { model: null });
+    assert.equal(outage.source, "unavailable");
+    assert.equal(outage.category.name, "Transportation");
+    assert.equal((await categorize(alice.user._id, preview, { model: null })).source, "personalized");
+    // Leave the original finance scenario's ledger, budgets, and report totals intact.
+    await Promise.all([reviewable._id, original._id, paymentWithPreference.transaction._id].map((id) =>
+      call("/transactions/" + id, { token, method: "DELETE" })));
+  });
 
   const secondary = await call("/bills", { token, method: "POST", body: { name: "Mobile", merchant: "Mobile Co",
     category: "Mobile recharge", currency: "INR", expectedMinor: 49900, startDue: today, recurrence: "once", reminderOffsets: [0] } }, 201);
@@ -129,6 +211,13 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   assert.equal(notifications.filter((item) => item.kind === "bill").length, 2);
   await call("/reports/notifications/read", { token, method: "PUT" }, 204);
   assert.ok((await call("/reports/notifications", { token })).notifications.every((item) => item.read));
+  await call("/bills/" + bill._id, { token: bob.token, method: "DELETE" }, 404);
+  await call("/bills/" + bill._id, { token, method: "DELETE" }, 204);
+  const afterArchive = await getRows();
+  assert.ok(!afterArchive.bills.some((item) => item._id === bill._id));
+  assert.equal(afterArchive.occurrences.find((item) => item.bill === bill._id)?.paidMinor, 89900);
+  const upcoming = await call("/bills?from=" + plusDays(today, 1) + "&through=" + plusDays(today, 45), { token });
+  assert.ok(!upcoming.occurrences.some((item) => item.bill === bill._id));
   await call("/payments/devices/" + device.id, { token, method: "DELETE" }, 204);
   await call("/payments/device/session", { token: deviceToken }, 401);
 });

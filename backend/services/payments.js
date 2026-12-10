@@ -3,7 +3,8 @@ import Category from "../models/categoryModel.js";
 import Transaction from "../models/transactionModel.js";
 import { Detection } from "../models/detectionModel.js";
 import { autoMatch, requireId } from "./bills.js";
-import { DAY, httpError, major, normalizeMerchant } from "../utils/ledger.js";
+import { DAY, httpError, major } from "../utils/ledger.js";
+import { categorize, categoryMetadata, correctionFor } from "./categorization.js";
 
 export const paymentApps = {
   "com.google.android.apps.nbu.paisa.user": "Google Pay",
@@ -13,14 +14,7 @@ export const paymentApps = {
 };
 export const digest = (value) => createHash("sha256").update(value).digest("hex");
 const statuses = ["successful", "pending", "failed", "refunded", "reversed"];
-const merchantHints = [
-  [/\b(zomato|swiggy|restaurant|cafe|pizza)\b/, "Food & Dining"],
-  [/\b(uber|ola|rapido|metro|irctc)\b/, "Transportation"],
-  [/\b(amazon|flipkart|myntra|ajio)\b/, "Shopping"],
-  [/\b(netflix|spotify|hotstar|prime video)\b/, "Entertainment"],
-  [/\b(electricity|water|airtel|jio|broadband|rent)\b/, "Bills & Utilities"],
-  [/\b(pharmacy|hospital|apollo)\b/, "Healthcare"],
-];
+
 
 export function normalizePayment(raw, simulated = false, now = Date.now()) {
   const { eventId, packageName, status, observedAt, amountMinor, merchant = "", reference = "" } = raw;
@@ -41,33 +35,6 @@ export function normalizePayment(raw, simulated = false, now = Date.now()) {
     ingestionKey: namespace + digest(safeReference ? "upi:outgoing:INR:" + safeReference : "event:" + eventId) };
 }
 
-export async function suggestCategory(user, merchant) {
-  const [categories, history] = await Promise.all([
-    Category.find({ user, type: "expense" }).sort("name").lean(),
-    Transaction.find({ user, type: "expense", source: { $ne: "simulation" },
-      $or: [{ categoryReview: "confirmed" }, { categoryReview: null }] })
-      .sort("-date").limit(250).select("merchant category").lean(),
-  ]);
-  const fallback = categories.find((c) => c.name === "Other") ?? categories[0] ??
-    await Category.findOneAndUpdate({ user, name: "Other", type: "expense", isDefault: true },
-      { $setOnInsert: { color: "#64748b" } }, { upsert: true, new: true });
-  const normalized = normalizeMerchant(merchant);
-  const votes = new Map();
-  for (const previous of history) {
-    if (!normalized || normalizeMerchant(previous.merchant) !== normalized) continue;
-    const category = String(previous.category);
-    votes.set(category, (votes.get(category) ?? 0) + 1);
-  }
-  const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]);
-  const learned = categories.find((c) => String(c._id) === ranked[0]?.[0]);
-  if (learned && ranked[0][1] > (ranked[1]?.[1] ?? 0)) {
-    return { category: learned, confidence: Math.min(0.98, 0.82 + ranked[0][1] * 0.04) };
-  }
-  const hint = merchantHints.find(([pattern]) => pattern.test(normalized));
-  const matched = categories.find((c) => c.name === hint?.[1]);
-  return { category: matched ?? fallback, confidence: matched ? 0.8 : 0.25 };
-}
-
 export async function ingestPayment(user, payment) {
   const { eventId, app, status, date, amountMinor, merchant, reference, simulated, ingestionKey } = payment;
   let transaction;
@@ -81,10 +48,13 @@ export async function ingestPayment(user, payment) {
     transaction = await Transaction.findOne({ user, ingestionKey });
     outcome = "duplicate";
     if (!transaction) {
-      const { category, confidence } = await suggestCategory(user, merchant);
+      const suggestion = await categorize(user, { merchant, description: "", amount: major(amountMinor, "INR"),
+        currency: "INR", method: "UPI" });
+      const { category } = suggestion;
       try {
         transaction = await Transaction.create({ user, ingestionKey, amountMinor, amount: major(amountMinor, "INR"),
-          currency: "INR", type: "expense", category: category._id, categoryConfidence: confidence, categoryReview: "pending",
+          currency: "INR", type: "expense", category: category._id, categoryReview: "pending",
+          categorization: categoryMetadata(suggestion, category._id),
           date, paymentMethod: "UPI", initialEventId: eventId, merchant, paymentStatus: status, reference, paymentApp: app,
           source: simulated ? "simulation" : "notification",
           note: merchant ? "UPI payment to " + merchant : "UPI payment" });
@@ -114,15 +84,20 @@ export async function ingestPayment(user, payment) {
 export async function reviewCategory(user, transactionId, action, categoryId) {
   requireId(transactionId);
   if (!["confirmed", "ignored"].includes(action)) throw httpError(400, "Unknown category action.");
-  const update = { categoryReview: action };
-  if (categoryId) {
+  const filter = { _id: transactionId, user, source: { $in: ["notification", "simulation"] } };
+  const current = await Transaction.findOne(filter).lean();
+  if (!current) throw httpError(404, "Payment transaction not found.");
+  const update = { $set: { categoryReview: action } };
+  if (action === "confirmed" && categoryId != null) {
     const category = await Category.exists({ _id: requireId(categoryId), user, type: "expense" });
     if (!category) throw httpError(404, "Expense category not found.");
-    update.category = category._id;
+    update.$set.category = category._id;
+    const correction = correctionFor(current, category._id, current.merchant);
+    if (correction) update.$push = { categoryCorrections: correction };
   }
   const transaction = await Transaction.findOneAndUpdate(
-    { _id: transactionId, user, source: { $in: ["notification", "simulation"] } }, update, { new: true }
+    { ...filter, category: current.category }, update, { new: true }
   ).populate("category");
-  if (!transaction) throw httpError(404, "Payment transaction not found.");
+  if (!transaction) throw httpError(409, "This payment changed. Reload and try again.");
   return transaction;
 }

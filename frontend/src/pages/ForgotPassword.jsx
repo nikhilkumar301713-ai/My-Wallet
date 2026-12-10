@@ -32,7 +32,7 @@ const ForgotPassword = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
             type="email"
-            placeholder="Email address"
+            aria-label="Email address" placeholder="Email address"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required

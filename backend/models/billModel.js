@@ -17,6 +17,7 @@ const billSchema = new mongoose.Schema({
   reminderOffsets: [Number],
   predictionKey: String,
   identity: String,
+  archivedAt: Date,
 }, { timestamps: true });
 billSchema.index({ user: 1, predictionKey: 1 }, { unique: true, sparse: false,
   partialFilterExpression: { predictionKey: { $type: "string" } } });

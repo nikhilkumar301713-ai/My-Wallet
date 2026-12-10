@@ -1,6 +1,6 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
-const { mkdir } = require("node:fs/promises");
+const { mkdir, readFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const web = process.env.WALLET_BROWSER_URL || "http://localhost:5173";
 const api = process.env.WALLET_API_URL || "http://localhost:8000/api";
@@ -10,40 +10,166 @@ async function capture(page, name) {
   const directory = process.env.WALLET_SCREENSHOTS;
   if (!directory) return;
   await mkdir(directory, { recursive: true });
-  await page.screenshot({ path: join(directory, name), fullPage: true });
+  await page.screenshot({ path: join(directory, name), fullPage: !name.includes("mobile") });
 }
 
 (async () => {
   const browser = await chromium.launch({ executablePath, headless: true });
+  let page;
+  const errors = [];
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
-    const errors = [];
+    page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+    page.setDefaultTimeout(14_000);
     page.on("pageerror", (error) => errors.push(error.message));
     const stamp = Date.now().toString();
     const signup = await fetch(api + "/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "smoke-" + stamp + "@wallet.example", name: "Finance Smoke", password: "test-password" }),
+      body: JSON.stringify({ email: "smoke-" + stamp + "@wallet.example", name: "Avery Demo", password: "test-password" }),
     });
     assert.equal(signup.status, 201);
     const account = await signup.json();
-    await page.context().addCookies([{ name: "token", value: account.token, domain: new URL(web).hostname, path: "/", httpOnly: true, sameSite: "Lax" }]);
+    const headers = { Authorization: "Bearer " + account.token, "Content-Type": "application/json" };
+    async function seed(path, method, data) {
+      const response = await fetch(api + path, { method, headers, body: data && JSON.stringify(data) });
+      assert.ok(response.ok, path + " failed with " + response.status);
+      return response.json();
+    }
+    const { categories } = await seed("/user/categories", "GET");
+    const category = (name) => categories.find((row) => row.name === name)._id;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", dateStyle: "short" }).format(new Date());
+    const [year, month, date] = day.split("-").map(Number);
+    const at = (offset, monthOffset = 0) => new Date(Date.UTC(year, month - 1 + monthOffset, Math.max(1, date - offset), 7)).toISOString();
+    const fixtures = [
+      ["Studio salary", "Salary", 64000, 10, "income", -1],
+      ["Last month’s essentials", "Bills & Utilities", 12950, 4, "expense", -1],
+      ["Studio salary", "Salary", 68500, 10, "income"],
+      ["City utilities", "Bills & Utilities", 5950, 9, "expense"],
+      ["Market Basket", "Shopping", 2460, 8, "expense"],
+      ["Metro Transit", "Transportation", 1840, 7, "expense"],
+      ["Sunday Table", "Food & Dining", 1260, 5, "expense"],
+      ["City utilities", "Bills & Utilities", 2675, 4, "expense"],
+      ["Studio project", "Freelance", 11800, 3, "income"],
+      ["Neighborhood cinema", "Entertainment", 950, 2, "expense"],
+      ["Market Basket", "Shopping", 1840, 1, "expense"],
+      ["Corner Coffee", "Food & Dining", 420, 0, "expense"],
+    ];
+    for (const [merchant, label, amount, offset, type, monthOffset] of fixtures) {
+      await seed("/transactions", "POST", { category: category(label), currency: "INR",
+        paymentMethod: "UPI", amount, type, merchant, note: merchant === "Corner Coffee" ? "Coffee with team" : "",
+        date: at(offset, monthOffset) });
+    }
+    for (const [label, amount] of [["Shopping", 6800], ["Bills & Utilities", 12400], ["Food & Dining", 4500]]) {
+      await seed("/budgets", "POST", { category: category(label), month, year, limitAmount: amount });
+    }
+    const goal = await seed("/goals", "POST", { title: "Emergency fund", targetAmount: 50000 });
+    await seed("/goals/" + goal.goal._id + "/contribute", "PUT", { amount: 26500 });
+    const billBody = { category: "Internet", currency: "INR",
+      startDue: new Date(Date.UTC(year, month - 1, date + 3)).toISOString().slice(0, 10),
+      recurrence: "monthly", reminderOffsets: [-2, 0] };
+    await seed("/bills", "POST", { ...billBody, name: "Home internet", expectedMinor: 89900 });
+    await seed("/bills", "POST", { ...billBody, name: "Phone plan", expectedMinor: 64900, category: "Mobile recharge" });
+
+    await page.context().addCookies([{ name: "token", value: account.token, domain: new URL(web).hostname,
+      path: "/", httpOnly: true, sameSite: "Lax" }]);
     await page.goto(web + "/dashboard");
+    await page.getByRole("heading", { name: "Dashboard" }).waitFor();
+    await page.getByText("Recorded net cash flow").waitFor();
+    await page.getByText("vs same dates last month", { exact: false }).first().waitFor();
+    await page.getByRole("button", { name: "Hide balances" }).click();
+    await page.getByText("Amounts are hidden", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Show balances" }).click();
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await capture(page, "dashboard-desktop.png");
+
+    await page.getByRole("button", { name: "Add expense" }).click();
+    const entry = page.getByRole("dialog", { name: "Quick add transaction" });
+    await entry.getByLabel("Merchant or name").fill("Walk-up coffee");
+    await entry.getByLabel("Amount", { exact: true }).fill("175");
+    await entry.getByLabel("Category", { exact: true }).selectOption({ label: "Food & Dining" });
+    await entry.getByLabel("Tags").fill("office, coffee");
+    await entry.getByRole("button", { name: "Add expense" }).click();
+    await page.getByText("Walk-up coffee", { exact: true }).waitFor();
+    const globalSearch = page.getByRole("search").getByRole("searchbox");
+    await globalSearch.fill("Walk-up");
+    await globalSearch.press("Enter");
+    await page.getByRole("heading", { name: "Transactions", exact: true }).waitFor();
+    await page.getByText("1 matching records", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "View Walk-up coffee" }).click();
+    await page.getByRole("dialog").getByText("office, coffee").waitFor();
+    await page.getByRole("button", { name: "Edit transaction" }).click();
+    await page.getByRole("dialog").getByLabel("Category", { exact: true }).selectOption({ label: "Shopping" });
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("table").getByText("Shopping", { exact: true }).waitFor();
+    const filteredCsv = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const csv = await filteredCsv;
+    assert.match(await readFile(await csv.path(), "utf8"), /Walk-up coffee.*office, coffee/);
+    await page.getByRole("button", { name: "Delete Walk-up coffee" }).click();
+    await page.getByRole("button", { name: "Delete transaction", exact: true }).click();
+    await page.getByText("No transactions match").waitFor();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByText("Corner Coffee", { exact: true }).first().waitFor();
+    await capture(page, "transactions-desktop.png");
+
+    await page.getByRole("link", { name: "AI insights" }).click();
+    await page.getByRole("heading", { name: "Expense categorization model" }).waitFor();
+    await page.getByText("450 synthetic test payments", { exact: false }).waitFor();
+    await seed("/transactions", "POST", { type: "expense", amount: 45, currency: "INR", merchant: "ZXQQZZ" });
+    await page.reload();
+    const reviewPanel = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Transactions requiring review" }),
+    });
+    await reviewPanel.getByText("ZXQQZZ", { exact: true }).waitFor();
+    await reviewPanel.getByRole("button", { name: "Review category" }).click();
+    const review = page.getByRole("dialog", { name: "Edit transaction" });
+    await review.getByLabel("Category", { exact: true }).selectOption({ label: "Groceries" });
+    await review.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Other → Groceries", { exact: false }).waitFor();
+    await page.getByText("No expenses are awaiting category review.").waitFor();
+    await page.getByRole("button", { name: "Quick add", exact: true }).click();
+    const suggested = page.getByRole("dialog", { name: "Quick add transaction" });
+    await suggested.getByLabel("Amount", { exact: true }).fill("350");
+    await suggested.getByLabel("Merchant or name").fill("Zomato");
+    await suggested.getByLabel("Notes").fill("restaurant dinner meal delivery");
+    await suggested.getByText("Model suggestion · Food & Dining.", { exact: false }).waitFor();
+    await suggested.getByRole("button", { name: "Add expense" }).click();
+    await page.getByText("Zomato", { exact: true }).waitFor();
+    await page.getByText("Transaction added", { exact: true }).waitFor({ state: "hidden" });
+    await capture(page, "ai-categorization.png");
+
     await page.getByRole("link", { name: "Bills & reminders" }).click();
     await page.getByRole("button", { name: "Add bill" }).click();
-    await page.getByLabel("Bill name").fill("Example broadband");
-    await page.getByLabel("Linked merchant").fill("Example Broadband");
-    await page.locator("label").filter({ hasText: /^Category/ }).locator("select").selectOption("Internet");
-    await page.getByLabel("Expected amount").fill("899.00");
-    await page.getByRole("button", { name: "Save bill" }).click();
-    await page.getByRole("button", { name: "Edit bill" }).waitFor();
-    await page.getByRole("button", { name: "Record payment" }).click();
-    await page.getByLabel(/Manual payment total/).fill("299.00");
-    await page.getByRole("button", { name: "Save payment" }).click();
-    await page.getByText("partially paid", { exact: true }).waitFor();
-    await capture(page, "bills-smoke.png");
+    const bill = page.getByRole("dialog", { name: "New bill" });
+    await bill.getByLabel("Bill name").fill("Example broadband");
+    await bill.getByLabel("Linked merchant").fill("Example Broadband");
+    await bill.getByLabel("Category", { exact: true }).selectOption("Internet");
+    await bill.getByLabel("Expected amount").fill("899.00");
+    await bill.getByRole("button", { name: "Save bill" }).click();
+    const occurrence = page.locator(".wallet-list > li").filter({ hasText: "Example broadband" });
+    await occurrence.getByRole("button", { name: "Record payment" }).click();
+    await occurrence.getByLabel(/Manual payment total/).fill("299.00");
+    await occurrence.getByRole("button", { name: "Save payment" }).click();
+    await occurrence.getByText("Partially paid", { exact: true }).waitFor();
+    await capture(page, "bills-desktop.png");
+    await page.getByRole("button", { name: "Recurring", exact: true }).click();
+    const schedule = page.locator(".wallet-list > li").filter({ hasText: "Example broadband" });
+    await schedule.getByRole("button", { name: "Delete bill" }).click();
+    await page.getByRole("button", { name: "Delete schedule" }).click();
+    await page.getByRole("button", { name: "Payment history" }).click();
+    await page.getByText("Example broadband", { exact: true }).waitFor();
 
     await page.getByRole("link", { name: "Link payment apps" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("button", { name: "Create Android device key" }).click();
+    const secret = page.getByLabel("Android device key");
+    await secret.waitFor();
+    assert.equal(await secret.getAttribute("type"), "password");
+    assert.match(await secret.inputValue(), /^mw_[a-f0-9]{64}$/);
+    await page.getByRole("button", { name: "Connected devices" }).click();
+    await page.getByText("Pairing unverified", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Demo simulator" }).click();
     await page.getByRole("button", { name: "Run simulation" }).click();
     await page.getByText("1 demo expenses", { exact: false }).waitFor();
     const tx = page.locator(".wallet-history > li").first();
@@ -51,29 +177,20 @@ async function capture(page, name) {
     await tx.getByLabel("Expense category").selectOption({ label: "Shopping" });
     await tx.getByRole("button", { name: "Save category" }).click();
     await tx.getByText("Shopping", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Create Android device key" }).click();
-    await page.getByLabel("Paste this key").waitFor();
-    assert.match(await page.getByLabel("Paste this key").inputValue(), /^mw_[a-f0-9]{64}$/);
-    await page.getByRole("button", { name: "Hide key" }).click();
-    await capture(page, "payment-smoke.png");
+    await page.getByRole("button", { name: "Pending reviews" }).click();
+    await page.getByText("No pending category reviews", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.getByText("Transaction deleted", { exact: true }).waitFor({ state: "hidden" });
+    await capture(page, "payments-desktop.png");
 
-    const auth = { Authorization: "Bearer " + account.token, "Content-Type": "application/json" };
-    const categories = await fetch(api + "/user/categories", { headers: auth }).then((res) => res.json());
-    const dining = categories.categories.find((row) => row.name === "Food & Dining")._id;
-    const recorded = await fetch(api + "/transactions", { method: "POST", headers: auth,
-      body: JSON.stringify({ category: dining, currency: "INR", amount: 120.75, type: "expense", note: "Lunch" }),
-    });
-    assert.equal(recorded.status, 201);
     await page.getByRole("link", { name: "Reports & statements" }).click();
-    await page.getByText("1 recorded transactions", { exact: false }).waitFor();
-    assert.equal(await page.getByText("Lunch", { exact: true }).count(), 1);
-    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("heading", { name: "Reports & statements" }).waitFor();
+    await page.getByText("recorded transactions ·", { exact: false }).waitFor();
+    const pdfPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "PDF", exact: true }).click();
-    const download = await downloadPromise;
-    assert.match(download.suggestedFilename(), /\.pdf$/);
+    assert.match((await pdfPromise).suggestedFilename(), /\.pdf$/);
     const [saved] = await Promise.all([
-      page.waitForResponse((response) => response.url().endsWith("/reports/monthly/preferences") &&
-        response.request().method() === "PUT"),
+      page.waitForResponse((response) => response.url().endsWith("/reports/monthly/preferences") && response.request().method() === "PUT"),
       page.getByRole("checkbox", { name: "Send an in-app notification" }).click(),
     ]);
     assert.equal(saved.ok(), true);
@@ -83,15 +200,45 @@ async function capture(page, name) {
     const csvPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "CSV", exact: true }).click();
     assert.match((await csvPromise).suggestedFilename(), /\.csv$/);
-    await capture(page, "reports-smoke.png");
-    await page.getByText("Income vs expense trend", { exact: true }).click();
-    await page.getByText("Recorded amounts in INR.", { exact: true }).waitFor();
+    await capture(page, "reports-desktop.png");
+
+    await page.getByRole("link", { name: "Budgets", exact: true }).click();
+    await page.getByRole("heading", { name: "Budgets", exact: true }).waitFor();
+    const shoppingBudget = page.locator(".planning-card").filter({ hasText: "Shopping" });
+    await shoppingBudget.getByRole("button", { name: "Edit limit" }).click();
+    await page.getByRole("dialog").getByLabel("Monthly limit (INR)").fill("7200");
+    await page.getByRole("button", { name: "Save budget" }).click();
+    await shoppingBudget.getByText("₹7,200.00", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Savings goals", exact: true }).click();
+    await page.getByRole("heading", { name: "Savings goals", exact: true }).waitFor();
+    const emergencyFund = page.locator(".planning-card").filter({ hasText: "Emergency fund" });
+    await emergencyFund.getByRole("button", { name: "Add contribution" }).click();
+    await page.getByRole("dialog").getByLabel("Contribution amount (INR)").fill("500");
+    await page.getByRole("button", { name: "Save contribution" }).click();
+    await emergencyFund.getByText("₹27,000.00", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /Finance notifications/ }).click();
+    await page.getByRole("heading", { name: "Finance notifications" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    await page.getByRole("link", { name: "Analytics", exact: true }).click();
+    await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
+    await page.getByText("Recorded net cash flow").waitFor();
+    assert.equal(await page.locator("html").getAttribute("class"), "dark");
+    await capture(page, "analytics-dark.png");
+    await page.getByRole("button", { name: "Switch to light theme" }).click();
     await page.setViewportSize({ width: 395, height: 850 });
-    await page.getByLabel("Navigate to").selectOption("/bills");
-    await page.getByRole("heading", { name: "Bills & reminders" }).waitFor();
+    await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Dashboard" }).click();
+    await page.getByText("Recorded net cash flow").waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 395);
+    await capture(page, "dashboard-mobile.png");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Help" }).click();
+    await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Passed desktop and mobile browser workflows for bills, simulated imports, category review, pairing, reports and PDF download.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation.");
+  } catch (error) {
+    if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
+    throw error;
   } finally {
     await browser.close();
   }

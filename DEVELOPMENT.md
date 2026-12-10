@@ -8,19 +8,34 @@ Added India Standard Time reporting periods, original-currency accounting, non-b
 
 Interview point: integer minor units make totals predictable and retaining the source currency means an export never needs a live exchange-rate lookup.
 
-## Phase 2 · Payment tracking
+## Foundation · Payment tracking
 
 Added permission-gated Kotlin NotificationListenerService capture, four package adapters, the encrypted persistent queue, retrying WorkManager synchronization, a scoped device credential and interactive category review. The web and debug Android simulators are labeled. Verified all four Android parser tests with synthetic inputs and exercised concurrent identical submissions, shared-reference duplicates, failed and pending status handling, device revocation, category review and exclusion of simulated records in MongoDB.
 
 Interview point: a unique wallet ledger key protects money totals, and a separate event key records which notification was delivered. A shared UPI reference deduplicates across apps. Without it, independent events remain separate if their identity differs.
 
-## Phase 3 · Bills and reminders
+## Foundation · Bills and reminders
 
 Added all six supported recurrence types, an occurrence-level calendar, manual and transaction-backed payments, confidence-scored recurrence suggestions, reminders and outstanding-bill forecasts. Tested calendar edge cases, the occurrence payment states, exact and ambiguous matching, due reminder deduplication, and the connection to budget and statement totals.
 
 Interview point: the bill definition describes the schedule. Each occurrence has its own due date and state. Ledger transactions link to an occurrence so paying a bill never needs to create a second ledger expense.
 
-## Verification record
+## Phase 3 · Personalized expense categorization
+
+The current phase adds local TF-IDF inference for manual and detected expenses, recorded category corrections, private merchant preferences, and an AI Insights review panel. The [model guide](docs/ML_CATEGORIZATION.md) covers the previous implementation, setup, architecture, dataset, benchmark method, outage handling, and interview questions. The [evaluation report](docs/ML_EVALUATION.md) includes the algorithm comparison, confusion matrix, class distribution and measured latency.
+
+From the repository root, verify the trained model and the existing finance workflows against MongoDB. The test creates and drops a uniquely named test database. Use a development MongoDB instance.
+
+```powershell
+$env:TEST_MONGO_URL = 'mongodb://127.0.0.1:27017'
+npm.cmd --prefix backend test
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+```
+
+Android verification uses `android\gradlew.bat :app:testDebugUnitTest :app:assembleDebug` from the repository root, with JDK 17 and the Android SDK configured. JVM and build checks cover compilation and parser behavior. No physical Android test was resumed for Phase 3.
+
+## Earlier finance verification record
 
 - Six Node test cases passed, including the integration suite against MongoDB 8.0.12.
 - Four Kotlin parser test cases passed. Android lint, debug and unsigned release builds completed, and the debug APK signature passed verification.

@@ -182,7 +182,13 @@ internal object WalletNotifications {
             .format(transaction.optLong("amountMinor") / 100.0)
         val app = transaction.optString("paymentApp")
         val merchant = transaction.optString("merchant").takeIf { it.isNotBlank() }
-        val text = listOfNotNull(amount, merchant, app, "Suggested " + category).joinToString(" · ")
+        val categorySource = when (transaction.optJSONObject("categorization")?.optString("confidence")) {
+            "preference" -> "Your preference"
+            "supported" -> "Model suggestion"
+            "review" -> "Needs review"
+            else -> null
+        }
+        val text = listOfNotNull(amount, merchant, app, "Suggested " + category, categorySource).joinToString(" · ")
         val shortTitle = if (transaction.optString("source") == "simulation") "Simulated payment" else "Review a recorded payment"
         manager.notify(id, 1, builder(context).setContentTitle(shortTitle)
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))

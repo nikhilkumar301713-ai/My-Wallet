@@ -21,7 +21,7 @@ router.get("/", endpoint(async (req, res) => {
     throw httpError(400, "Select a valid calendar range up to one year.");
   }
   const [bills, occurrences, monthly, annual, forecast, budgets] = await Promise.all([
-    Bill.find({ user: req.userId }).sort("name").lean(),
+    Bill.find({ user: req.userId, archivedAt: null }).sort("name").lean(),
     billSchedule(req.userId, from, through, { materialize: true }),
     forecastBills(req.userId, month, plusDays(addMonths(month, 1), -1)),
     forecastBills(req.userId, year, plusDays(addMonths(year, 12), -1)),
@@ -64,7 +64,7 @@ router.post("/", endpoint(async (req, res) => {
 }));
 
 router.put("/:id", endpoint(async (req, res) => {
-  const bill = await Bill.findOneAndUpdate({ _id: requireId(req.params.id), user: req.userId },
+  const bill = await Bill.findOneAndUpdate({ _id: requireId(req.params.id), user: req.userId, archivedAt: null },
     billInput(req.body), { new: true });
   if (!bill) throw httpError(404, "Bill not found.");
   const today = dateKey();
@@ -82,12 +82,23 @@ router.put("/:id", endpoint(async (req, res) => {
   res.json({ bill });
 }));
 
+router.delete("/:id", endpoint(async (req, res) => {
+  const id = requireId(req.params.id);
+  const bill = await Bill.findOneAndUpdate({ _id: id, user: req.userId, archivedAt: null },
+    { $set: { archivedAt: new Date() }, $unset: { identity: "", predictionKey: "" } });
+  if (!bill && !await Bill.exists({ _id: id, user: req.userId })) throw httpError(404, "Bill not found.");
+  res.sendStatus(204);
+}));
+
 router.get("/predictions", endpoint(async (req, res) => res.json({ predictions: await getPredictions(req.userId) })));
 
 router.put("/occurrences/:id/paid", endpoint(async (req, res) => {
   const { manualPaidMinor } = req.body;
   const item = await Occurrence.findOne({ _id: requireId(req.params.id), user: req.userId, voided: false });
   if (!item) throw httpError(404, "Bill occurrence not found.");
+  if (!await Bill.exists({ _id: item.bill, user: req.userId, archivedAt: null })) {
+    throw httpError(409, "This bill schedule has been removed.");
+  }
   if (!Number.isSafeInteger(manualPaidMinor) || manualPaidMinor < 0 || manualPaidMinor > item.expectedMinor) {
     throw httpError(400, "Enter a paid amount between zero and the expected amount.");
   }
