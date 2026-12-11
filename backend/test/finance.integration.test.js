@@ -417,7 +417,8 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     await link(past);
     await link(await add(150, asOf));
     const scheduled = await add(450, later);
-    await Promise.all([link(scheduled), link(scheduled)]);
+    const attempts = await Promise.all(Array.from({ length: 10 }, () => link(scheduled)));
+    assert.ok(attempts.every((result) => result.linked === occurrence._id));
     await link(await add(160, later), 409);
     const mark = (amount, expected) => call("/bills/occurrences/" + occurrence._id + "/paid", { ...options, method: "PUT",
       body: { manualPaidMinor: amount } }, expected);
@@ -449,6 +450,7 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     const atCutoff = await read(asOf, manualBill);
     assert.equal(atCutoff.status, "partially paid");
     assert.equal(atCutoff.paidMinor, 55000);
+    assert.equal(atCutoff.scheduledMinor, 45000);
     assert.equal(atCutoff.remainingMinor, 45000);
     assert.equal((await read(new Date(+later - 1), autoBill)).paidMinor, 0);
     assert.equal((await read(later, autoBill)).paidMinor, 49900);

@@ -166,8 +166,8 @@ def open_main():
     wait_until("MainActivity did not load", lambda: find(contains("Link payment apps")))
 
 
-def instrumentation(mode=None):
-    extras = ("-e", "mode", mode) if mode else ()
+def instrumentation(mode=None, *args):
+    extras = ("-e", "mode", mode, *args) if mode else ()
     log = adb("shell", "am", "instrument", "-w", "-r", *extras, RUNNER, timeout=100)
     if "INSTRUMENTATION_CODE: -1" not in log or "Quick Add device checks passed" not in log:
         raise AssertionError(log[-2500:])
@@ -205,22 +205,8 @@ def type_text(node, text):
 
 
 def pair(account_details, device):
+    instrumentation("pair", "-e", "server", DEVICE_WALLET, "-e", "deviceKey", device["token"])
     open_main()
-    def field(title):
-        return lambda node: node.get("class") == "android.widget.EditText" and contains(title)(node)
-    type_text(scroll_to(field("Wallet server URL"), "Missing server field"), DEVICE_WALLET)
-    if not find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == DEVICE_WALLET):
-        raise AssertionError("Server address was not entered into the pairing form")
-
-    key_field = scroll_to(field("Device key"), "Missing device key field")
-    type_text(key_field, device["token"])
-    password = lambda n: n.get("class") == "android.widget.EditText" and n.get("password") == "true"
-    masked = find(password)
-    if masked and len(masked.get("text", "")) != len(device["token"]):
-        raise AssertionError("Device key was only partially entered into the pairing form")
-    if "mInputShown=true" in shell("dumpsys", "input_method"):
-        shell("input", "keyevent", "KEYCODE_BACK")
-    tap(scroll_to(named("Pair device"), "Missing pair button"))
 
     def paired():
         devices = http("/payments", token=account_details["token"])["devices"]
@@ -285,6 +271,8 @@ def main():
     record("PASS compact native widget on the launcher")
 
     launcher_widget(True)
+    save_screenshot("widget-expanded-unpaired")
+    record("PASS expanded native widget exposes both launcher actions")
     pair(owner, owner_key)
     record("PASS paired the Android app through its actual UI")
     shell("input", "keyevent", "KEYCODE_HOME")

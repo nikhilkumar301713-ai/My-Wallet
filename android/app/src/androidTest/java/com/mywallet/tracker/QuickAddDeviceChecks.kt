@@ -7,16 +7,23 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
 import org.json.JSONObject
 import java.util.UUID
 
 // Run on an isolated emulator with am instrument; this package contains only synthetic accounts.
 class QuickAddDeviceChecks : Instrumentation() {
     private var mode = "storage"
+    private var arguments = Bundle()
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
-        mode = arguments?.getString("mode") ?: "storage"
+        this.arguments = arguments ?: Bundle()
+        mode = this.arguments.getString("mode") ?: "storage"
         start()
     }
 
@@ -26,6 +33,7 @@ class QuickAddDeviceChecks : Instrumentation() {
             when (mode) {
                 "pin-compact" -> pin(false)
                 "pin-expanded" -> pin(true)
+                "pair" -> pair()
                 else -> verify()
             }
         }
@@ -49,6 +57,36 @@ class QuickAddDeviceChecks : Instrumentation() {
             queued = manager.requestPinAppWidget(widget, null, null)
         }
         check(queued) { "Launcher declined the widget pin request" }
+    }
+
+    private fun views(root: View): Sequence<View> = sequence {
+        yield(root)
+        if (root is ViewGroup) {
+            for (index in 0 until root.childCount) yieldAll(views(root.getChildAt(index)))
+        }
+    }
+
+    private fun pair() {
+        val server = checkNotNull(arguments.getString("server"))
+        val deviceKey = checkNotNull(arguments.getString("deviceKey"))
+        val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForIdleSync()
+        runOnMainSync {
+            val controls = views(activity.window.decorView).toList()
+            val fields = controls.filterIsInstance<EditText>()
+            fields.single { it.hint == "Wallet server URL" }.setText(server)
+            fields.single { it.hint == "Device key" }.setText(deviceKey)
+            val pairButton = controls.filterIsInstance<Button>().single { it.text == "Pair device" }
+            check(pairButton.performClick()) { "Could not submit the pairing form" }
+        }
+        val deadline = SystemClock.elapsedRealtime() + 25_000
+        val store = TrackerStore(targetContext)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (store.token == deviceKey) return
+            SystemClock.sleep(200)
+        }
+        error("Pairing form did not save credentials after submission")
     }
 
     private fun verify() {
