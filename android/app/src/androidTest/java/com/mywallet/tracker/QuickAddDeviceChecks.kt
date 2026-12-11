@@ -83,7 +83,14 @@ class QuickAddDeviceChecks : Instrumentation() {
         val deadline = SystemClock.elapsedRealtime() + 25_000
         val store = TrackerStore(targetContext)
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (store.token == deviceKey) return
+            if (store.token == deviceKey) {
+                var rendered = false
+                runOnMainSync {
+                    rendered = views(activity.window.decorView).filterIsInstance<Button>()
+                        .any { it.text.toString() == "Sync and refresh detection history" }
+                }
+                if (rendered) return
+            }
             SystemClock.sleep(200)
         }
         error("Pairing form did not save credentials after submission")

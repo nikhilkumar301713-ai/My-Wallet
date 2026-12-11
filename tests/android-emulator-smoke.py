@@ -173,6 +173,21 @@ def instrumentation(mode=None, *args):
         raise AssertionError(log[-2500:])
 
 
+def go_to_widgets(required):
+    shell("input", "keyevent", "KEYCODE_HOME")
+    w, h = screen_size()
+    left, right = str(w // 5), str(w * 4 // 5)
+    y = str(h // 2)
+    for start, end in ((right, left), (left, right)):
+        for _ in range(5):
+            present = find(required)
+            if present:
+                return present
+            shell("input", "swipe", start, y, end, y, "350")
+            time.sleep(0.6)
+    return find(required)
+
+
 def launcher_widget(expanded):
     mode = "pin-expanded" if expanded else "pin-compact"
     instrumentation(mode)
@@ -184,19 +199,10 @@ def launcher_widget(expanded):
     except AssertionError:
         save_screenshot(mode + "-confirmation")
         raise
-    shell("input", "keyevent", "KEYCODE_HOME")
     required = named("Add income") if expanded else named("Add expense")
-    for _ in range(5):
-        if find(required):
-            return
-        w, h = screen_size()
-        shell("input", "swipe", str(w * 4 // 5), str(h // 2), str(w // 5), str(h // 2), "350")
-        time.sleep(1)
-    try:
-        wait_until("Launcher widget actions not visible", lambda: find(required), 15)
-    except AssertionError:
+    if not go_to_widgets(required):
         save_screenshot(mode + "-launcher")
-        raise
+        raise AssertionError("Launcher widget actions not visible")
 
 
 def type_text(node, text):
@@ -275,15 +281,19 @@ def main():
     record("PASS expanded native widget exposes both launcher actions")
     pair(owner, owner_key)
     record("PASS paired the Android app through its actual UI")
-    shell("input", "keyevent", "KEYCODE_HOME")
-    wait_until("Expanded widget did not show the default privacy state", lambda: find(contains("Amounts hidden")))
+    assert go_to_widgets(named("Add income")), "Expanded widget was not found after pairing"
+    try:
+        wait_until("Expanded widget did not show the default privacy state", lambda: find(contains("Amounts hidden")))
+    except AssertionError:
+        save_screenshot("widget-after-pairing")
+        raise
     save_screenshot("widget-expanded-private")
     record("PASS expanded native widget and hidden-by-default amounts")
 
     open_main()
     tap(scroll_to(contains("Hide financial amounts"), "Privacy switch absent"))
-    shell("input", "keyevent", "KEYCODE_HOME")
-    income = wait_until("Expanded income action absent", lambda: find(named("Add income")))
+    income = go_to_widgets(named("Add income"))
+    assert income, "Expanded income action absent"
     wait_until("Widget did not show synced totals after privacy toggle", lambda: find(contains("Today ·")), 40)
     save_screenshot("widget-expanded")
     tap(income)
@@ -294,14 +304,15 @@ def main():
 
     gateway.shutdown()
     gateway.server_close()
-    shell("input", "keyevent", "KEYCODE_HOME")
+    assert go_to_widgets(named("Add income")), "Expanded widget was not visible for offline Quick Add"
     expense = wait_until("Expense action absent", lambda: find(named("Add expense")))
     tap(expense)
     wait_until("Expense form did not open", lambda: find(named("Quick Add")))
     assert find(named("Expense"))
     amount = wait_until("Amount field absent", lambda: find(lambda node: node.get("class") == "android.widget.EditText"))
     type_text(amount, "137.42")
-    shell("input", "keyevent", "KEYCODE_BACK")
+    if "mInputShown=true" in shell("dumpsys", "input_method"):
+        shell("input", "keyevent", "KEYCODE_BACK")
     save_screenshot("quick-add-expense")
     tap(scroll_to(named("Save", "Save transaction"), "Save action absent"))
     wait_until("Offline save did not return to the launcher", lambda: find(contains("1 unsynced")), 55)
