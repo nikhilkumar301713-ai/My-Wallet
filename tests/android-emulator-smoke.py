@@ -269,8 +269,6 @@ def main():
     emulators = re.findall(r"^(emulator-\d+)\s+device$", adb("devices"), re.MULTILINE)
     assert len(emulators) == 1, "Exactly one running Android emulator is required for this fixture"
     os.environ["ANDROID_SERIAL"] = emulators[0]
-    shell("wm", "size", "960x2080")
-    shell("wm", "density", "320")
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     wait_until("Disposable backend did not start", lambda: urlopen(HOST, timeout=2).status == 200, 60)
     apk = ROOT / "android/app/build/outputs/apk"
@@ -284,42 +282,58 @@ def main():
     owner_key = key(owner)
     other_key = key(other)
     gateway = start_gateway()
+    launcher_issues = []
     launcher_widget(False)
     assert find(named("Add expense"))
     assert not find(named("Add income"))
     save_screenshot("widget-compact")
     record("PASS compact native widget on the launcher")
 
-    launcher_widget(True)
-    save_screenshot("widget-expanded-unpaired")
-    record("PASS expanded native widget exposes both launcher actions")
+    def verify_launcher(description, action):
+        try:
+            action()
+            record("PASS " + description)
+            return True
+        except AssertionError as failure:
+            launcher_issues.append(description)
+            record(f"FAIL {description} ({failure})")
+            return False
+
+    def expand():
+        launcher_widget(True)
+        save_screenshot("widget-expanded-unpaired")
+    expanded = verify_launcher("expanded native widget exposes both launcher actions", expand)
     pair(owner, owner_key)
     record("PASS paired the Android app through its actual UI")
-    assert go_to_widgets(named("Add income")), "Expanded widget was not found after pairing"
-    try:
-        wait_until("Expanded widget did not show the default privacy state", lambda: find(contains("Amounts hidden")))
-    except AssertionError:
-        save_screenshot("widget-after-pairing")
-        raise
-    save_screenshot("widget-expanded-private")
-    record("PASS expanded native widget and hidden-by-default amounts")
+    if expanded:
+        def privacy():
+            assert go_to_widgets(named("Add income")), "Expanded widget was not found after pairing"
+            try:
+                wait_until("Expected hidden amounts", lambda: find(contains("Amounts hidden")))
+            except AssertionError:
+                save_screenshot("widget-after-pairing")
+                raise
+            save_screenshot("widget-expanded-private")
+            open_main()
+            tap(scroll_to(contains("Hide financial amounts"), "Privacy switch absent"))
+            assert go_to_widgets(named("Add income")), "Expanded widget not found after privacy toggle"
+            wait_until("Expected visible wallet totals", lambda: find(contains("Today ·")), 40)
+            save_screenshot("widget-expanded")
+        verify_launcher("widget privacy defaults and toggle", privacy)
 
-    open_main()
-    tap(scroll_to(contains("Hide financial amounts"), "Privacy switch absent"))
-    income = go_to_widgets(named("Add income"))
-    assert income, "Expanded income action absent"
-    wait_until("Widget did not show synced totals after privacy toggle", lambda: find(contains("Today ·")), 40)
-    save_screenshot("widget-expanded")
-    tap(income)
-    wait_until("Income action did not launch Quick Add", lambda: find(named("Quick Add")))
-    assert find(named("Income"))
-    tap(wait_until("Cancel action absent", lambda: find(named("Cancel"))))
-    record("PASS privacy toggle and Add Income launcher action")
+        def add_income():
+            income = go_to_widgets(named("Add income"))
+            assert income, "Expanded income action absent"
+            tap(income)
+            wait_until("Income action did not launch Quick Add", lambda: find(named("Quick Add")))
+            assert find(named("Income")), "Quick Add did not select Income"
+            tap(wait_until("Cancel action absent", lambda: find(named("Cancel"))))
+        verify_launcher("Add Income launcher action", add_income)
 
     gateway.shutdown()
     gateway.server_close()
-    assert go_to_widgets(named("Add income")), "Expanded widget was not visible for offline Quick Add"
-    expense = wait_until("Expense action absent", lambda: find(named("Add expense")))
+    expense = go_to_widgets(named("Add expense"))
+    assert expense, "Expense action absent"
     tap(expense)
     wait_until("Expense form did not open", lambda: find(named("Quick Add")))
     assert find(named("Expense"))
@@ -329,12 +343,16 @@ def main():
         shell("input", "keyevent", "KEYCODE_BACK")
     save_screenshot("quick-add-expense")
     tap(scroll_to(named("Save", "Save transaction"), "Save action absent"))
-    wait_until("Offline save did not return to the launcher", lambda: find(contains("1 unsynced")), 55)
-    save_screenshot("widget-pending-sync")
+    if expanded:
+        def pending_indicator():
+            assert go_to_widgets(named("Add income")), "Expanded widget not found after offline save"
+            wait_until("Expected one unsynced draft", lambda: find(contains("1 unsynced")), 30)
+            save_screenshot("widget-pending-sync")
+        verify_launcher("widget shows one unsynced draft", pending_indicator)
     open_status()
     wait_until("Offline draft not visible", lambda: find(contains("137.42")))
     assert not rows(owner)
-    record("PASS offline expense persisted and launcher shows one unsynced draft")
+    record("PASS offline expense persisted locally and no transaction reached the backend")
 
     before = shell("cat", "/proc/sys/kernel/random/boot_id").strip()
     adb("reboot")
@@ -382,6 +400,8 @@ def main():
            "WALLET_SMOKE_OUTPUT": str(OUTPUT)}
     subprocess.run(["node", str(ROOT / "tests/android-emulator-ledger.cjs")], env=env, check=True, timeout=90)
     record("PASS MongoDB row count and web dashboard both reconciled to the same ₹137.42 expense")
+    if launcher_issues:
+        raise AssertionError("Launcher verification failed: " + ", ".join(launcher_issues))
 
 
 if __name__ == "__main__":
