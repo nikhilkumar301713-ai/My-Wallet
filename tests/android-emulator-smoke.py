@@ -188,13 +188,12 @@ def go_to_widgets(required):
     left, right = str(w // 7), str(w * 6 // 7)
     # Swipe between the widget area and the dock so a widget does not consume the gesture.
     y = str(h * 4 // 5)
-    for start, end in ((right, left), (left, right)):
-        for _ in range(4):
-            present = find(required)
-            if present:
-                return present
-            shell("input", "swipe", start, y, end, y, "450")
-            time.sleep(1)
+    for _ in range(4):
+        present = find(required)
+        if present:
+            return present
+        shell("input", "swipe", right, y, left, y, "450")
+        time.sleep(1)
     return find(required)
 
 

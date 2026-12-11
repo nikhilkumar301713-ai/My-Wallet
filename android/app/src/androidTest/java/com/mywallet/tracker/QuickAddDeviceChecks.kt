@@ -50,7 +50,7 @@ class QuickAddDeviceChecks : Instrumentation() {
         val manager = app.getSystemService(AppWidgetManager::class.java)
         val widget = ComponentName(app, QuickAddWidget::class.java)
         check(manager.isRequestPinAppWidgetSupported) { "The installed launcher cannot pin widgets" }
-        val initial = manager.getAppWidgetIds(widget).size
+        val initial = manager.getAppWidgetIds(widget).toSet()
         var queued = false
         runOnMainSync {
             manager.updateAppWidgetProviderInfo(widget,
@@ -59,10 +59,22 @@ class QuickAddDeviceChecks : Instrumentation() {
         }
         check(queued) { "Launcher declined the widget pin request" }
         val deadline = SystemClock.elapsedRealtime() + 55_000
-        while (manager.getAppWidgetIds(widget).size == initial && SystemClock.elapsedRealtime() < deadline) {
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val added = manager.getAppWidgetIds(widget).firstOrNull { it !in initial }
+            if (added != null) {
+                val options = manager.getAppWidgetOptions(added)
+                val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                if (width > 0 && height > 0 && QuickEntry.expanded(width, height) == expanded) {
+                    // Send RemoteViews before instrumentation exits and Android can stop this process.
+                    QuickAddWidget.refresh(app)
+                    waitForIdleSync()
+                    return
+                }
+            }
             SystemClock.sleep(200)
         }
-        check(manager.getAppWidgetIds(widget).size > initial) { "Launcher did not bind the widget" }
+        error("Launcher did not bind a widget at the requested size")
     }
 
     private fun views(root: View): Sequence<View> = sequence {
