@@ -173,12 +173,38 @@ def pair(device):
     open_main()
     def field(title):
         return lambda node: node.get("class") == "android.widget.EditText" and contains(title)(node)
-    type_text(scroll_to(field("Wallet server URL"), "Missing server field"), HOST)
-    type_text(scroll_to(field("Device key"), "Missing device key field"), device)
-    shell("input", "keyevent", "KEYCODE_BACK")
+    url = scroll_to(field("Wallet server URL"), "Missing server field")
+    type_text(url, HOST)
+    field_id = url["bounds"]
+    if not find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == HOST):
+        raise AssertionError("Server address was not entered into the pairing form at " + field_id)
+
+    key_field = scroll_to(field("Device key"), "Missing device key field")
+    type_text(key_field, device)
+    password = lambda n: n.get("class") == "android.widget.EditText" and n.get("password") == "true"
+    masked = find(password)
+    if masked and len(masked.get("text", "")) != len(device):
+        raise AssertionError("Device key was only partially entered into the pairing form")
+    if "mInputShown=true" in shell("dumpsys", "input_method"):
+        shell("input", "keyevent", "KEYCODE_BACK")
     tap(scroll_to(named("Pair device"), "Missing pair button"))
-    wait_until("Device did not pair", lambda: find(contains("This device is paired")) or
-               find(named("Sync and refresh detection history")), 35)
+
+    def paired():
+        nodes = tree()
+        return any(contains("This device is paired")(n) or named("Sync and refresh detection history")(n) for n in nodes)
+
+    try:
+        wait_until("Device did not pair", paired, 45)
+    except AssertionError:
+        current = shell("dumpsys", "activity", "activities")
+        record("Pairing foreground: " + next((l.strip().split(" u0 ")[-1].split(" ")[0]
+               for l in current.splitlines() if "topResumedActivity=" in l), "unavailable"))
+        check = shell("printf 'GET / HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 2 127.0.0.1 8300")
+        record("Emulator loopback health: " + (check.splitlines()[0] if check else "no response"))
+        # Clear the pairing form before saving a diagnostic image.
+        open_main()
+        save_screenshot("pairing-diagnostic")
+        raise
 
 
 def open_status():
