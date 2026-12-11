@@ -133,7 +133,7 @@ def open_main():
 
 def instrumentation(mode=None):
     extras = ("-e", "mode", mode) if mode else ()
-    log = adb("shell", "am", "instrument", "-w", *extras, RUNNER, timeout=100)
+    log = adb("shell", "am", "instrument", "-w", "-r", *extras, RUNNER, timeout=100)
     if "INSTRUMENTATION_CODE: -1" not in log or "Quick Add device checks passed" not in log:
         raise AssertionError(log[-2500:])
 
@@ -141,9 +141,14 @@ def instrumentation(mode=None):
 def launcher_widget(expanded):
     mode = "pin-expanded" if expanded else "pin-compact"
     instrumentation(mode)
-    confirm = wait_until("Launcher did not display widget pin confirmation",
-                         lambda: find(named("Add", "Add automatically", "Add widget", "Add to Home screen")), 25)
-    tap(confirm)
+    is_add = named("Add", "Add automatically", "Add widget", "Add to Home screen")
+    try:
+        confirm = wait_until("Launcher did not display a tappable widget pin confirmation",
+                             lambda: find(lambda n: is_add(n) and n.get("clickable") == "true"), 25)
+        tap(confirm)
+    except AssertionError:
+        save_screenshot(mode + "-confirmation")
+        raise
     shell("input", "keyevent", "KEYCODE_HOME")
     required = named("Add income") if expanded else named("Add expense")
     for _ in range(5):
@@ -152,7 +157,11 @@ def launcher_widget(expanded):
         w, h = screen_size()
         shell("input", "swipe", str(w * 4 // 5), str(h // 2), str(w // 5), str(h // 2), "350")
         time.sleep(1)
-    wait_until("Launcher widget actions not visible", lambda: find(required), 15)
+    try:
+        wait_until("Launcher widget actions not visible", lambda: find(required), 15)
+    except AssertionError:
+        save_screenshot(mode + "-launcher")
+        raise
 
 
 def type_text(node, text):
