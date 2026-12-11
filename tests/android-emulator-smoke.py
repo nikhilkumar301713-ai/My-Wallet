@@ -1,9 +1,12 @@
 """Exercise Quick Add through a real Android launcher on a disposable emulator."""
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+from threading import Thread
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -13,10 +16,42 @@ PKG = "com.mywallet.tracker"
 RUNNER = PKG + ".test/" + PKG + ".QuickAddDeviceChecks"
 HOST = "http://127.0.0.1:8300"
 API = HOST + "/api"
+DEVICE_WALLET = "http://10.0.2.2:8301"
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "emulator-evidence"
 OUTPUT.mkdir(exist_ok=True)
 RESULTS = []
+
+
+class DeviceGateway(BaseHTTPRequestHandler):
+    """Expose the fixture API through a connection that can be physically closed."""
+    def forward(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        headers = {name: self.headers[name] for name in ("Authorization", "Content-Type") if name in self.headers}
+        upstream = HTTPConnection("127.0.0.1", 8300, timeout=8)
+        try:
+            upstream.request(self.command, self.path, body=body or None, headers=headers)
+            response = upstream.getresponse()
+            data = response.read()
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.getheader("Content-Type") or "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if data:
+                self.wfile.write(data)
+        finally:
+            upstream.close()
+
+    do_GET = do_POST = do_DELETE = forward
+
+    def log_message(self, *_):
+        pass
+
+
+def start_gateway():
+    gateway = ThreadingHTTPServer(("127.0.0.1", 8301), DeviceGateway)
+    Thread(target=gateway.serve_forever, daemon=True).start()
+    return gateway
 
 
 def record(message):
@@ -169,29 +204,27 @@ def type_text(node, text):
     shell("input", "text", text)
 
 
-def pair(device):
+def pair(account_details, device):
     open_main()
     def field(title):
         return lambda node: node.get("class") == "android.widget.EditText" and contains(title)(node)
-    url = scroll_to(field("Wallet server URL"), "Missing server field")
-    type_text(url, HOST)
-    field_id = url["bounds"]
-    if not find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == HOST):
-        raise AssertionError("Server address was not entered into the pairing form at " + field_id)
+    type_text(scroll_to(field("Wallet server URL"), "Missing server field"), DEVICE_WALLET)
+    if not find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == DEVICE_WALLET):
+        raise AssertionError("Server address was not entered into the pairing form")
 
     key_field = scroll_to(field("Device key"), "Missing device key field")
-    type_text(key_field, device)
+    type_text(key_field, device["token"])
     password = lambda n: n.get("class") == "android.widget.EditText" and n.get("password") == "true"
     masked = find(password)
-    if masked and len(masked.get("text", "")) != len(device):
+    if masked and len(masked.get("text", "")) != len(device["token"]):
         raise AssertionError("Device key was only partially entered into the pairing form")
     if "mInputShown=true" in shell("dumpsys", "input_method"):
         shell("input", "keyevent", "KEYCODE_BACK")
     tap(scroll_to(named("Pair device"), "Missing pair button"))
 
     def paired():
-        nodes = tree()
-        return any(contains("This device is paired")(n) or named("Sync and refresh detection history")(n) for n in nodes)
+        devices = http("/payments", token=account_details["token"])["devices"]
+        return any(item["_id"] == device["id"] and item.get("pairedAt") for item in devices)
 
     try:
         wait_until("Device did not pair", paired, 45)
@@ -199,12 +232,13 @@ def pair(device):
         current = shell("dumpsys", "activity", "activities")
         record("Pairing foreground: " + next((l.strip().split(" u0 ")[-1].split(" ")[0]
                for l in current.splitlines() if "topResumedActivity=" in l), "unavailable"))
-        check = shell("printf 'GET / HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 2 127.0.0.1 8300")
-        record("Emulator loopback health: " + (check.splitlines()[0] if check else "no response"))
+        check = shell("printf 'GET / HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 2 10.0.2.2 8301")
+        record("Emulator gateway health: " + (check.splitlines()[0] if check else "no response"))
         # Clear the pairing form before saving a diagnostic image.
         open_main()
         save_screenshot("pairing-diagnostic")
         raise
+    scroll_to(named("Sync and refresh detection history"), "Pairing succeeded on the server, but the app did not confirm it")
 
 
 def open_status():
@@ -243,10 +277,7 @@ def main():
     other = account("Widget Fixture B")
     owner_key = key(owner)
     other_key = key(other)
-    adb("reverse", "tcp:8300", "tcp:8300")
-    pair(owner_key["token"])
-    record("PASS paired the Android app through its actual UI")
-
+    gateway = start_gateway()
     launcher_widget(False)
     assert find(named("Add expense"))
     assert not find(named("Add income"))
@@ -254,6 +285,9 @@ def main():
     record("PASS compact native widget on the launcher")
 
     launcher_widget(True)
+    pair(owner, owner_key)
+    record("PASS paired the Android app through its actual UI")
+    shell("input", "keyevent", "KEYCODE_HOME")
     wait_until("Expanded widget did not show the default privacy state", lambda: find(contains("Amounts hidden")))
     save_screenshot("widget-expanded-private")
     record("PASS expanded native widget and hidden-by-default amounts")
@@ -270,7 +304,8 @@ def main():
     tap(wait_until("Cancel action absent", lambda: find(named("Cancel"))))
     record("PASS privacy toggle and Add Income launcher action")
 
-    adb("reverse", "--remove", "tcp:8300")
+    gateway.shutdown()
+    gateway.server_close()
     shell("input", "keyevent", "KEYCODE_HOME")
     expense = wait_until("Expense action absent", lambda: find(named("Add expense")))
     tap(expense)
@@ -302,7 +337,7 @@ def main():
     record("PASS draft survived a reboot with backend still unreachable")
 
     http("/payments/devices/" + owner_key["id"], token=owner["token"], method="DELETE", status=204)
-    adb("reverse", "tcp:8300", "tcp:8300")
+    gateway = start_gateway()
     wait_until("Revoked device was not rejected", lambda: http("/payments/device/session",
                token=owner_key["token"], status=401) is not None, 10)
     # Force a manual retry through the ordinary UI if the worker has not observed revocation yet.
@@ -313,7 +348,7 @@ def main():
     assert not rows(owner)
     record("PASS revoked credential preserved the queued draft and prevented upload")
 
-    pair(other_key["token"])
+    pair(other, other_key)
     open_status()
     wait_until("Other account did not have an isolated empty queue", lambda: find(contains("No entries for the current")))
     assert not rows(other) and not rows(owner)
@@ -321,7 +356,7 @@ def main():
     open_main()
     tap(scroll_to(contains("Disconnect and clear"), "Disconnect action absent"))
     tap(wait_until("Disconnect confirmation missing", lambda: find(named("Disconnect"))))
-    pair(key(owner)["token"])
+    pair(owner, key(owner))
     wait_until("Draft did not sync after re-pairing the original account", lambda: len(rows(owner)) == 1, 180)
     open_status()
     wait_until("Queue did not acknowledge the synchronized draft", lambda: find(named("Synchronized")), 60)
