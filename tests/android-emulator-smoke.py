@@ -179,17 +179,22 @@ def instrumentation(mode=None, *args):
 
 
 def go_to_widgets(required):
+    # A pin confirmation may have already brought us to the page with the new widget.
+    present = find(required)
+    if present:
+        return present
     shell("input", "keyevent", "KEYCODE_HOME")
     w, h = screen_size()
-    left, right = str(w // 5), str(w * 4 // 5)
-    y = str(h // 2)
+    left, right = str(w // 7), str(w * 6 // 7)
+    # Swipe between the widget area and the dock so a widget does not consume the gesture.
+    y = str(h * 4 // 5)
     for start, end in ((right, left), (left, right)):
-        for _ in range(5):
+        for _ in range(4):
             present = find(required)
             if present:
                 return present
-            shell("input", "swipe", start, y, end, y, "350")
-            time.sleep(0.6)
+            shell("input", "swipe", start, y, end, y, "450")
+            time.sleep(1)
     return find(required)
 
 
@@ -218,6 +223,7 @@ def launcher_widget(expanded):
     required = named("Add income") if expanded else named("Add expense")
     if not go_to_widgets(required):
         save_screenshot(mode + "-launcher")
+        (OUTPUT / (mode + "-host.txt")).write_text(shell("dumpsys", "appwidget"), encoding="utf-8")
         raise AssertionError("Launcher widget actions not visible")
 
 
