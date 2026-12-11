@@ -13,6 +13,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "com.mywallet.tracker.QuickAddDeviceChecks"
         manifestPlaceholders["cleartextAllowed"] = "false"
     }
     buildTypes {

@@ -43,7 +43,7 @@ function TransactionDetails({ row, close, edit }) {
     ["Amount", <Price row={row} />], ["Currency", currency], ["Type", prettyName(row.type)],
     ["Category", row.category?.name || "Uncategorized"], ["Recorded at", displayDate(indiaDay(new Date(row.date))) + " · " + displayTime(row.date) + " IST"],
     ["Payment method", row.paymentMethod || "—"], ["Payment app", row.paymentApp || "—"],
-    ["Source", row.source === "notification" ? "Android notification" : "Manual"], ["Status", prettyName(row.ledgerStatus || row.paymentStatus || "recorded")],
+    ["Source", row.source === "notification" ? "Android notification" : row.source === "widget" ? "Android Quick Add" : "Manual"], ["Status", prettyName(row.ledgerStatus || row.paymentStatus || "recorded")],
     ["Transaction reference", row.reference || "—"], ["Tags", row.tags?.join(", ") || "—"], ["Notes", row.note || "—"],
   ];
   return <Modal title={transactionTitle(row)} onClose={close}>
@@ -160,7 +160,7 @@ export default function Transactions() {
               <small>{row.category?.name || "Uncategorized"}{row.note && row.merchant ? " · " + row.note : ""}</small>
               {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}</div></div></td>
             <td>{displayDate(indiaDay(new Date(row.date)))}<small>{displayTime(row.date)} IST</small></td>
-            <td>{row.paymentApp || prettyName(row.paymentMethod)}<small>{row.source === "notification" ? "Android notification" : "Manual"} · {prettyName(row.type)}</small></td>
+            <td>{row.paymentApp || prettyName(row.paymentMethod)}<small>{row.source === "notification" ? "Android notification" : row.source === "widget" ? "Android Quick Add" : "Manual"} · {prettyName(row.type)}</small></td>
             <td><Status tone={toneFor(row.ledgerStatus || row.paymentStatus)}>{prettyName(row.ledgerStatus || row.paymentStatus || "recorded")}</Status></td>
             <td className="amount-cell"><Price row={row} /></td><td><RowActions row={row} detail={setDetail} edit={openEntry} remove={setDeletion} /></td>
           </tr>)}</tbody>
@@ -168,7 +168,7 @@ export default function Transactions() {
         <ul className="transaction-card-list">{rows.map((row) => <li className="transaction-card" key={row._id}>
           <CategoryMark row={row} /><div><strong className="ledger-name">{transactionTitle(row)}</strong>
             <small>{row.category?.name || "Uncategorized"} · {displayDate(indiaDay(new Date(row.date)))}</small>
-            <small>{displayTime(row.date)} IST · {row.paymentApp || prettyName(row.paymentMethod)} · {row.source === "notification" ? "Android" : "Manual"}</small>
+            <small>{displayTime(row.date)} IST · {row.paymentApp || prettyName(row.paymentMethod)} · {row.source === "notification" ? "Android" : row.source === "widget" ? "Android Quick Add" : "Manual"}</small>
             {row.note && row.merchant && <small>{row.note}</small>}
             {!!row.tags?.length && <div className="tx-tags">{row.tags.map((tag) => <span className="wallet-tag" key={tag}>{tag}</span>)}</div>}
           </div><div className="transaction-mobile-amount"><Price row={row} /><br />

@@ -99,8 +99,19 @@ class MainActivity : WalletActivity() {
                 }
             })
         }
-        label(if (store.owner == null) "Pair this device" else "This device is paired", 20)
-        if (store.owner == null) {
+        label("Quick Add widget", 20)
+        label("Touch and hold an empty part of your home screen, tap Widgets, and find My Wallet. Resize the widget to show monthly totals and Quick Add Income.")
+        column.addView(CheckBox(this).apply {
+            text = "Hide financial amounts on the home screen"
+            isChecked = store.privateWidget
+            setOnCheckedChangeListener { _, hidden ->
+                store.privateWidget = hidden
+                QuickAddWidget.refresh(this@MainActivity)
+            }
+        })
+        button("View Quick Add sync status") { startActivity(Intent(this, QuickAddActivity::class.java).putExtra("mode", "queue")) }
+        label(if (store.token == null) "Pair this device" else "This device is paired", 20)
+        if (store.token == null) {
             label("Create a device key in the web Link Payment Apps screen and paste it here.")
             val url = field("Wallet server URL", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
             val key = field("Device key", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
@@ -118,12 +129,12 @@ class MainActivity : WalletActivity() {
                 pairing = true
                 Thread {
                     val result = runCatching {
-                        val owner = TrackerApi(target, token).call("/session").getString("userId")
-                        check(store.pair(owner, target, token))
+                        val account = TrackerApi(target, token).call("/session")
+                        check(store.pair(account.getString("userId"), target, token, account.optString("currency", "INR")))
                     }
                     runOnUiThread {
                         pairing = false
-                        if (result.isSuccess) { WalletSync.start(this); render() }
+                        if (result.isSuccess) { QuickAddWidget.refresh(this); WalletSync.start(this); render() }
                         else message("Pairing failed. Check the server address and device key.")
                     }
                 }.start()
@@ -132,11 +143,12 @@ class MainActivity : WalletActivity() {
             button("Sync and refresh detection history") { WalletSync.start(this); render() }
             button("Disconnect and clear local data") {
                 android.app.AlertDialog.Builder(this).setTitle("Disconnect this device?")
-                    .setMessage("Pending detections and device history will be cleared. Synced ledger records stay in your wallet.")
+                    .setMessage("Pending detections and device history will be cleared. Quick Add drafts stay encrypted until the same account is paired again.")
                     .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
                         val api = TrackerApi.from(store)
                         WalletSync.stop(this)
                         store.clear()
+                        QuickAddWidget.refresh(this)
                         Thread {
                             val revoked = runCatching { api?.call("/session", "DELETE") }.isSuccess
                             if (!revoked) runOnUiThread { message("Device disconnected locally. Revoke its key on the web if it is still listed.") }

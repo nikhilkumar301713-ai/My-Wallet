@@ -114,7 +114,7 @@ export async function paymentCandidates(tx) {
 }
 
 export async function autoMatch(tx) {
-  if (!tx?._id || tx.billOccurrence || tx.source !== "notification") return;
+  if (!tx?._id || tx.billOccurrence || !["notification", "widget"].includes(tx.source)) return;
   const candidates = await paymentCandidates(tx);
   if (candidates.length !== 1 || candidates[0].remainingMinor - candidates[0].scheduledMinor !== tx.amountMinor) return;
   try {

@@ -1,0 +1,8 @@
+<resources>
+    <style name="QuickAddTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/widget_action</item>
+        <item name="android:windowBackground">@color/widget_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#102A36</item>
+    </style>
+</resources>

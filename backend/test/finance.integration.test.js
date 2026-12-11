@@ -293,6 +293,63 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.equal(exported.transactions.length, 3);
   });
 
+  await t.test("Android Quick Add sync keeps one account-scoped row through replay", async (t) => {
+    const [owner, other] = await Promise.all([member("widget-owner"), member("widget-other")]);
+    const options = { token: owner.token };
+    const key = async (token) => (await call("/payments/devices", { token, method: "POST" }, 201)).token;
+    const [device, otherDevice] = await Promise.all([key(owner.token), key(other.token)]);
+    const endpoint = "/payments/device/widget";
+    const post = (body, token = device) => request(endpoint + "/transactions", { token, method: "POST", body });
+    const base = { owner: owner.user._id, clientId: randomUUID(), date: Date.now(), amountMinor: 35000,
+      currency: "INR", type: "expense", merchant: "Zomato", note: "restaurant dinner meal delivery", paymentMethod: "cash" };
+    const { categories } = await call(endpoint, { token: device });
+    const shopping = categories.find((category) => category.name === "Shopping");
+    const income = categories.find((category) => category.type === "income");
+    const preview = await call(endpoint + "/suggest", { token: device, method: "POST",
+      body: { merchant: base.merchant, description: base.note, amount: 350, method: "cash" } });
+    assert.equal(preview.name, "Food & Dining");
+    assert.equal((await post(base, otherDevice)).response.status, 403);
+    assert.equal((await post({ ...base, amountMinor: 10.5 })).response.status, 400);
+    assert.equal((await post({ ...base, currency: "ZZZ" })).response.status, 400);
+    const draft = { ...base, category: shopping._id, suggestedCategory: preview.category };
+    const started = performance.now();
+    const results = await Promise.all(Array.from({ length: 10 }, () => post(draft)));
+    t.diagnostic("10 concurrent HTTP submissions completed in " + Math.round(performance.now() - started) + " ms");
+    assert.equal(results.filter((entry) => entry.response.status === 201).length, 1);
+    assert.ok(results.every((entry) => [200, 201].includes(entry.response.status)));
+    assert.equal(new Set(results.map((entry) => entry.data.id)).size, 1);
+    assert.equal((await post(draft)).response.status, 200);
+    assert.equal((await post({ ...draft, amountMinor: 39900 })).response.status, 409);
+    const learned = await call(endpoint + "/suggest", { token: device, method: "POST",
+      body: { merchant: base.merchant, description: base.note, amount: 350 } });
+    assert.equal(learned.confidence, "preference");
+    const future = await post({ ...base, date: Date.now() + 240000, clientId: randomUUID(), currency: "JPY", amountMinor: 9 });
+    assert.equal(future.response.status, 201);
+    const jpyIncome = await post({ ...base, clientId: randomUUID(), type: "income", category: income._id,
+      currency: "JPY", amountMinor: 1001 });
+    assert.equal(jpyIncome.response.status, 201);
+    const rows = (await call("/transactions", options)).transactions;
+    assert.equal(rows.find((row) => row._id === future.data.id).ledgerStatus, "scheduled");
+    assert.equal(rows.find((row) => row._id === future.data.id).categoryReview, "pending");
+    assert.equal(rows.find((row) => row._id === jpyIncome.data.id).amount, 1001);
+    assert.ok(rows.every((row) => row.source === "widget"));
+    const totals = await call("/reports/statement?period=daily", options);
+    assert.equal(totals.transactionCount, 2);
+    assert.equal(totals.totals.find((row) => row.currency === "INR").expenseMinor, 35000);
+    assert.equal((await call(endpoint, { token: device })).todayMinor, 35000);
+    assert.equal((await call(endpoint, { token: otherDevice })).todayMinor, 0);
+
+    const billDay = dateKey();
+    const { bill } = await call("/bills", { ...options, method: "POST", body: { name: "Widget internet",
+      merchant: "Widget internet", startDue: billDay, category: "Internet", currency: "INR",
+      expectedMinor: 79900, recurrence: "once" } }, 201);
+    assert.equal((await post({ ...base, clientId: randomUUID(), amountMinor: 79900, merchant: "Widget internet" })).response.status, 201);
+    const after = await call("/bills?from=" + billDay + "&through=" + billDay, options);
+    assert.equal(after.occurrences.find((row) => row.bill === bill._id).status, "paid");
+    await call("/payments/device/session", { token: device, method: "DELETE" }, 204);
+    assert.equal((await post(draft)).response.status, 401);
+  });
+
   await t.test("bill reservations retain eligible linked payments after the query cutoff", async () => {
     const owner = await member("reservation-query");
     const user = new mongoose.Types.ObjectId(owner.user._id);
