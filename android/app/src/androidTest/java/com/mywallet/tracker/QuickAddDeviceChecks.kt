@@ -50,6 +50,7 @@ class QuickAddDeviceChecks : Instrumentation() {
         val manager = app.getSystemService(AppWidgetManager::class.java)
         val widget = ComponentName(app, QuickAddWidget::class.java)
         check(manager.isRequestPinAppWidgetSupported) { "The installed launcher cannot pin widgets" }
+        val initial = manager.getAppWidgetIds(widget).size
         var queued = false
         runOnMainSync {
             manager.updateAppWidgetProviderInfo(widget,
@@ -57,6 +58,11 @@ class QuickAddDeviceChecks : Instrumentation() {
             queued = manager.requestPinAppWidget(widget, null, null)
         }
         check(queued) { "Launcher declined the widget pin request" }
+        val deadline = SystemClock.elapsedRealtime() + 55_000
+        while (manager.getAppWidgetIds(widget).size == initial && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(200)
+        }
+        check(manager.getAppWidgetIds(widget).size > initial) { "Launcher did not bind the widget" }
     }
 
     private fun views(root: View): Sequence<View> = sequence {

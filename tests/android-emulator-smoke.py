@@ -1,4 +1,5 @@
 """Exercise Quick Add through a real Android launcher on a disposable emulator."""
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -190,15 +191,26 @@ def go_to_widgets(required):
 
 def launcher_widget(expanded):
     mode = "pin-expanded" if expanded else "pin-compact"
-    instrumentation(mode)
     is_add = named("Add", "Add automatically", "Add widget", "Add to Home screen")
-    try:
-        confirm = wait_until("Launcher did not display a tappable widget pin confirmation",
-                             lambda: find(lambda n: is_add(n) and n.get("clickable") == "true"), 25)
-        tap(confirm)
-    except AssertionError:
-        save_screenshot(mode + "-confirmation")
-        raise
+
+    def confirmation():
+        nodes = tree()
+        if any(contains("Pixel Launcher isn't responding")(n) for n in nodes):
+            keep_waiting = next((n for n in nodes if named("Wait")(n)), None)
+            if keep_waiting:
+                tap(keep_waiting)
+                return None
+        return next((n for n in nodes if is_add(n) and n.get("clickable") == "true"), None)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pin = executor.submit(instrumentation, mode)
+        try:
+            confirm = wait_until("Launcher did not display a tappable widget pin confirmation", confirmation, 45)
+            tap(confirm)
+            pin.result()
+        except AssertionError:
+            save_screenshot(mode + "-confirmation")
+            raise
     required = named("Add income") if expanded else named("Add expense")
     if not go_to_widgets(required):
         save_screenshot(mode + "-launcher")
@@ -257,6 +269,8 @@ def main():
     emulators = re.findall(r"^(emulator-\d+)\s+device$", adb("devices"), re.MULTILINE)
     assert len(emulators) == 1, "Exactly one running Android emulator is required for this fixture"
     os.environ["ANDROID_SERIAL"] = emulators[0]
+    shell("wm", "size", "960x2080")
+    shell("wm", "density", "320")
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     wait_until("Disposable backend did not start", lambda: urlopen(HOST, timeout=2).status == 200, 60)
     apk = ROOT / "android/app/build/outputs/apk"
