@@ -36,21 +36,26 @@ async function transactionFields(user, body, current = {}, suggest = false) {
   return { type, amount: major(amountMinor, currency), currency, amountMinor, category, note, merchant, paymentMethod, date, tags };
 }
 
-export const createTransaction = endpoint(async (req, res) => {
-  const fields = await transactionFields(req.user, req.body, {}, true);
-  const values = { ...fields, user: req.userId, source: "manual" };
+export async function manualTransactionValues(user, body, source = "manual") {
+  const fields = await transactionFields(user, body, {}, true);
+  const values = { ...fields, user: user._id, source };
   if (fields.type === "expense") {
-    const suggestion = await categorize(req.userId, { merchant: fields.merchant, description: fields.note,
+    const suggestion = await categorize(user._id, { merchant: fields.merchant, description: fields.note,
       amount: fields.amount, currency: fields.currency, method: fields.paymentMethod });
     values.category = fields.category || suggestion.category._id;
     values.categorization = { ...categoryMetadata(suggestion, values.category), applied: !fields.category };
     if (!fields.category && suggestion.confidence === "review") values.categoryReview = "pending";
-    if (fields.category && req.body.reviewedSuggestion === true) {
+    if (fields.category && body.reviewedSuggestion === true &&
+      (source !== "widget" || String(suggestion.category._id) === body.suggestedCategory)) {
       const correction = correctionFor(values, fields.category, fields.merchant, suggestion.category._id);
       if (correction) values.categoryCorrections = [correction];
     }
   }
-  const transaction = await Transaction.create(values);
+  return values;
+}
+
+export const createTransaction = endpoint(async (req, res) => {
+  const transaction = await Transaction.create(await manualTransactionValues(req.user, req.body));
   res.status(201).json({ transaction: await transaction.populate("category") });
 });
 

@@ -121,15 +121,19 @@ router.get("/matches/:id", endpoint(async (req, res) => {
 
 router.put("/matches/:id", endpoint(async (req, res) => {
   const occurrence = requireId(req.body.occurrence);
-  const tx = await Transaction.findOne({ _id: requireId(req.params.id), user: req.userId });
+  const transaction = { _id: requireId(req.params.id), user: req.userId };
+  const tx = await Transaction.findOne(transaction);
   if (!tx) throw httpError(404, "Transaction not found.");
   if (String(tx.billOccurrence) === occurrence) return res.json({ linked: occurrence });
+  const linked = { ...transaction, billOccurrence: occurrence };
   if (tx.billOccurrence || !(await paymentCandidates(tx)).some((row) => String(row._id) === occurrence)) {
+    // A concurrent retry can reserve the amount before this request calculates candidates.
+    if (!tx.billOccurrence && await Transaction.exists(linked)) return res.json({ linked: occurrence });
     throw httpError(409, "This payment match is no longer available.");
   }
-  const result = await Transaction.updateOne({ _id: tx._id, user: req.userId, billOccurrence: null },
+  const result = await Transaction.updateOne({ ...transaction, billOccurrence: null },
     { $set: { billOccurrence: occurrence } });
-  if (!result.modifiedCount && !await Transaction.exists({ _id: tx._id, user: req.userId, billOccurrence: occurrence })) {
+  if (!result.modifiedCount && !await Transaction.exists(linked)) {
     throw httpError(409, "This payment was already linked.");
   }
   res.json({ linked: occurrence });

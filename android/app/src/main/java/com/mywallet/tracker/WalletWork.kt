@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -24,8 +25,10 @@ import java.util.Locale
 
 internal object WalletSync {
     private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-    fun enqueue(context: Context) {
-        val request = OneTimeWorkRequestBuilder<UploadWorker>().setConstraints(connected).build()
+    fun enqueue(context: Context, refreshWidget: Boolean = false) {
+        val request = OneTimeWorkRequestBuilder<UploadWorker>().setConstraints(connected)
+            .setInputData(workDataOf("refreshWidget" to refreshWidget))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("wallet-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
     fun start(context: Context) {
@@ -44,11 +47,30 @@ internal object WalletSync {
 }
 
 class UploadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
+    override fun doWork(): Result = synchronized(uploadLock) { upload() }
+
+    private fun upload(): Result {
         val store = TrackerStore(applicationContext)
         val token = store.token ?: return Result.success()
         val api = TrackerApi.from(store) ?: return Result.success()
         return try {
+            var ledgerChanged = false
+            for (draft in store.drafts().filter { QuickEntry.retryable(it.optString("syncState")) }) {
+                if (isStopped || store.token != token) return Result.success()
+                val id = draft.getString("clientId")
+                if (!store.draftState(id, "syncing", token)) return Result.retry()
+                try {
+                    api.call("/widget/transactions", "POST", draft)
+                } catch (error: ApiError) {
+                    val state = QuickEntry.uploadFailure(error.status)
+                    store.draftState(id, state, token)
+                    if (state == "failed") continue
+                    throw error
+                }
+                if (isStopped || store.token != token) return Result.success()
+                if (!store.draftState(id, "synced", token)) return Result.retry()
+                ledgerChanged = true
+            }
             for (event in store.queue()) {
                 if (isStopped || store.token != token) return Result.success()
                 val path = if (event.optBoolean("simulated")) "/simulate" else "/events"
@@ -67,6 +89,16 @@ class UploadWorker(context: Context, params: WorkerParameters) : Worker(context,
                     WalletNotifications.review(applicationContext, transaction)
                 }
                 store.complete(event, detection)
+                if (transaction != null && !event.optBoolean("simulated")) ledgerChanged = true
+            }
+            val cachedAt = store.snapshot()?.optLong("asOf") ?: 0
+            if (ledgerChanged || inputData.getBoolean("refreshWidget", false) ||
+                System.currentTimeMillis() - cachedAt >= 15 * 60_000) {
+                val snapshot = try { api.call("/widget") } catch (error: ApiError) {
+                    // An older server can still sync notifications and reminders.
+                    if (error.status == 404) null else throw error
+                }
+                if (snapshot != null && store.token == token && !store.saveSnapshot(snapshot, token)) return Result.retry()
             }
             val reminders = api.call("/reminders").getJSONArray("reminders")
             if (isStopped || store.token != token) return Result.success()
@@ -87,13 +119,18 @@ class UploadWorker(context: Context, params: WorkerParameters) : Worker(context,
             Result.success()
         } catch (error: ApiError) {
             if (error.status == 401 || error.status == 403) {
+                store.revoke(token)
                 WalletNotifications.show(applicationContext, "pairing", "Android pairing needs attention", "Open My Wallet to reconnect this device.")
                 Result.success()
             } else Result.retry()
         } catch (_: Exception) {
             Result.retry()
+        } finally {
+            QuickAddWidget.refresh(applicationContext)
         }
     }
+
+    companion object { private val uploadLock = Any() }
 }
 
 class ReminderWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -119,6 +156,7 @@ class CategoryWorker(context: Context, params: WorkerParameters) : Worker(contex
         return try {
             api.call("/review/" + id, "PUT", payload)
             applicationContext.getSystemService(NotificationManager::class.java).cancel(id, 1)
+            WalletSync.enqueue(applicationContext, refreshWidget = true)
             Result.success()
         } catch (error: ApiError) {
             if (error.status in 400..499) Result.failure() else Result.retry()

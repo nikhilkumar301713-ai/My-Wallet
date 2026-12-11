@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import isAuth from "../middlewares/isAuth.js";
 import { Detection, PaymentDevice } from "../models/detectionModel.js";
 import Category from "../models/categoryModel.js";
+import User from "../models/userModel.js";
+import { addWidgetDeviceRoutes } from "./widgetDeviceRoutes.js";
 import Transaction from "../models/transactionModel.js";
 import { digest, ingestPayment, normalizePayment, paymentApps, reviewCategory } from "../services/payments.js";
 import { requireId } from "../services/bills.js";
@@ -25,10 +27,13 @@ const deviceAuth = endpoint(async (req, res, next) => {
 });
 
 router.use("/device", deviceAuth);
+addWidgetDeviceRoutes(router);
 
 router.get("/device/session", endpoint(async (req, res) => {
   await PaymentDevice.updateOne({ _id: req.deviceId, pairedAt: null }, { $set: { pairedAt: new Date() } });
-  res.json({ userId: req.userId });
+  const user = await User.findById(req.userId).select("currency").lean();
+  if (!user) throw httpError(401, "Device account is unavailable.");
+  res.set("Cache-Control", "no-store").json({ userId: req.userId, currency: user.currency });
 }));
 router.delete("/device/session", endpoint(async (req, res) => {
   await PaymentDevice.deleteOne({ _id: req.deviceId, user: req.userId });

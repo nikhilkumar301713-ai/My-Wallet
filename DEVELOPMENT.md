@@ -28,6 +28,10 @@ The redesigned web routes are preserved. See the [17 desktop screenshots](docs/s
 - Dashboard, Analytics and Reports use original-currency statement totals. Reports initially uses the account currency when that currency has records, matching Dashboard. Chart tick labels, cards, tooltips and transaction amounts share the web formatter. Cash-flow CSV and PDF exports keep amounts in their original currency.
 - The backend regression checks exact timestamp boundaries, future income and expense, pending expenses, INR and JPY totals, budget spend, and CSV output. The browser regression checks Dashboard, Analytics, Transactions and Reports against the same statement and verifies INR and EUR rendering. All ten backend tests, the frontend lint and production build, and the desktop and mobile Chrome smoke suite passed. Direct formatter checks passed for INR, USD, EUR, JPY and KWD. Physical Android testing remains paused. Live notifications, device-side offline recovery and reminder timing remain unverified.
 
+## Phase 4 · Android Quick Add
+
+The native widget and lightweight entry activity use the existing encrypted Android store and WorkManager upload worker. The device API shares transaction validation, categorization, idempotency indexes, and completed-cash-flow rules with the existing ledger. See [Android Quick Add](docs/ANDROID_QUICK_ADD.md) for setup, design, measurements, and verification limits. Pull-request checks cover API integration tests, frontend lint and build, Android JVM tests, lint, and APK builds.
+
 ## PR #4 dependency hardening
 
 The [security review](docs/PR4_SECURITY_AUDIT.md) records each advisory, affected baseline version, applicability, and remediation. The scheduled-payment query uses shared payment eligibility without a date filter. It classifies linked payments at one cutoff, including an exact-boundary regression across India Standard Time midnight. The backend development command uses Node 22's built-in watch mode.

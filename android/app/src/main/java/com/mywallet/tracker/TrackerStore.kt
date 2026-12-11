@@ -39,14 +39,95 @@ internal class TrackerStore(context: Context) {
         text
     }
 
-    fun pair(owner: String, url: String, token: String) = synchronized(lock) {
+    val scope: String? get() = synchronized(lock) {
+        val account = owner ?: return@synchronized null
+        val origin = url ?: return@synchronized null
+        java.security.MessageDigest.getInstance("SHA-256").digest((origin + "\n" + account).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    var privateWidget: Boolean
+        get() = prefs.getBoolean("widget-private", true)
+        set(value) { prefs.edit().putBoolean("widget-private", value).apply() }
+
+    val accountCurrency: String get() = prefs.getString("account-currency", "INR") ?: "INR"
+
+    private fun resetPairing(editor: android.content.SharedPreferences.Editor) {
+        prefs.all.keys.filter { !it.startsWith("draft:") && it != "widget-private" }.forEach(editor::remove)
+    }
+
+    fun pair(owner: String, url: String, token: String, currency: String = "INR") = synchronized(lock) {
         val settings = prefs.edit()
-        if (this.owner != null && (this.owner != owner || this.url != url)) settings.clear()
-        settings.putString("owner", owner).putString("url", url)
+        if (this.owner != owner || this.url != url) resetPairing(settings)
+        settings.putString("owner", owner).putString("url", url).putString("account-currency", currency)
             .putString("token", encrypt(JSONObject().put("token", token))).commit()
     }
 
-    fun clear() = synchronized(lock) { prefs.edit().clear().commit() }
+    fun clear() = synchronized(lock) {
+        val settings = prefs.edit()
+        resetPairing(settings)
+        settings.commit()
+    }
+
+    fun revoke(expectedToken: String) = synchronized(lock) {
+        if (token == expectedToken) {
+            drafts().filter { it.optString("syncState") != "failed" && it.optString("syncState") != "synced" }
+                .forEach { draftState(it.getString("clientId"), "auth", expectedToken) }
+            prefs.edit().remove("token").remove("widget").commit()
+        }
+    }
+
+    fun snapshot(): JSONObject? = synchronized(lock) { if (token != null) read("widget") else null }
+
+    fun saveSnapshot(item: JSONObject, expectedToken: String): Boolean = synchronized(lock) {
+        if (token != expectedToken) return false
+        prefs.edit().putString("widget", encrypt(item))
+            .putString("account-currency", item.getString("currency")).commit()
+    }
+
+    private fun draftPrefix(): String? = scope?.let { "draft:" + it + ":" }
+
+    fun drafts(): List<JSONObject> = synchronized(lock) {
+        val prefix = draftPrefix() ?: return@synchronized emptyList()
+        keys(prefix).mapNotNull(::read).sortedBy { it.optLong("createdAt") }
+    }
+
+    fun saveDraft(item: JSONObject, expectedScope: String): Boolean = synchronized(lock) {
+        val prefix = draftPrefix() ?: return false
+        if (scope != expectedScope || owner != item.optString("owner") || token == null) return false
+        val key = prefix + item.getString("clientId")
+        if (prefs.contains(key)) return true
+        if (drafts().count { it.optString("syncState") != "synced" } >= 200) return false
+        put(key, item.put("syncState", "pending"))
+    }
+
+    fun draftState(id: String, state: String, expectedToken: String): Boolean = synchronized(lock) {
+        val prefix = draftPrefix() ?: return false
+        if (token != expectedToken) return false
+        val key = prefix + id
+        val item = read(key) ?: return false
+        val value = if (state == "synced") JSONObject()
+            .put("clientId", id).put("createdAt", item.getLong("createdAt")) else item
+        val editor = prefs.edit().putString(key, encrypt(value.put("syncState", state)))
+        if (state == "synced") {
+            drafts().filter { it.optString("syncState") == "synced" }.dropLast(19)
+                .forEach { editor.remove(prefix + it.getString("clientId")) }
+        }
+        editor.commit()
+    }
+
+    fun retryDrafts() = synchronized(lock) {
+        val current = token ?: return@synchronized
+        drafts().filter { it.optString("syncState") == "failed" }
+            .forEach { draftState(it.getString("clientId"), "pending", current) }
+    }
+
+    fun discardFailedDraft(id: String, expectedScope: String) = synchronized(lock) {
+        val prefix = draftPrefix() ?: return@synchronized
+        if (scope == expectedScope && read(prefix + id)?.optString("syncState") == "failed") {
+            prefs.edit().remove(prefix + id).commit()
+        }
+    }
 
     fun capture(payment: Payment, simulated: Boolean): Boolean = synchronized(lock) {
         if (owner == null || (token == null && !simulated)) return false

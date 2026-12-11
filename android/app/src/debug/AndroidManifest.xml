@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".QuickAddWidget">
+            <meta-data android:name="com.mywallet.tracker.EMULATOR_EXPANDED_WIDGET"
+                android:resource="@xml/emulator_expanded_widget" />
+        </receiver>
+    </application>
+</manifest>

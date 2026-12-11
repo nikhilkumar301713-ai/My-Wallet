@@ -99,6 +99,12 @@ A linked scheduled payment remains visible in Transactions and reserves room on 
 
 The packaged model runs locally without Python or an external AI service. The benchmarks use synthetic Indian payment descriptions. Physical Android delivery and real-world categorization accuracy still require verification.
 
+## Android Quick Add widget
+
+Pair the companion, long-press a blank area of the Android home screen, open **Widgets**, and add **My Wallet**. Tap **Add expense**, enter an amount, and save. Resize the widget to show totals, income entry, and sync status. Amounts are hidden by default and can be shown from the companion's privacy setting.
+
+[Widget setup, offline sync, and testing](docs/ANDROID_QUICK_ADD.md)
+
 ## Connect a physical Android phone
 
 The easiest setup uses a USB data cable and **ADB**, the Android Debug Bridge. The laptop runs the web app, backend, and database. The phone runs a separate app. USB reverse forwarding sends the phone's `127.0.0.1:8000` traffic to port `8000` on the laptop, where the Express API is listening. The companion adds its own `/api` path. Keep the backend running and the cable connected. Production builds expect HTTPS. [Android device setup](https://developer.android.com/studio/run/device) · [ADB documentation](https://developer.android.com/tools/adb)
