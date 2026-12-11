@@ -162,9 +162,13 @@ def save_screenshot(name):
 
 
 def open_main():
-    shell("input", "keyevent", "KEYCODE_HOME")
-    shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
-    wait_until("MainActivity did not load", lambda: find(contains("Link payment apps")))
+    # Clear a foreground Quick Add screen rather than resuming the previous task as-is.
+    shell("am", "start", "-W", "-f", "0x14000000", "-n", PKG + "/.MainActivity")
+    try:
+        wait_until("MainActivity did not load", lambda: find(contains("Link payment apps")))
+    except AssertionError:
+        save_screenshot("main-activity-navigation")
+        raise
 
 
 def instrumentation(mode=None, *args):
