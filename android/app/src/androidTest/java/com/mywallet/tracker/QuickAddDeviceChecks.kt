@@ -4,23 +4,51 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import org.json.JSONObject
 import java.util.UUID
 
 // Run on an isolated emulator with am instrument; this package contains only synthetic accounts.
 class QuickAddDeviceChecks : Instrumentation() {
+    private var mode = "storage"
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        mode = arguments?.getString("mode") ?: "storage"
         start()
     }
 
     override fun onStart() {
         val result = Bundle()
-        val outcome = runCatching { verify() }
+        val outcome = runCatching {
+            when (mode) {
+                "pin-compact" -> pin(false)
+                "pin-expanded" -> pin(true)
+                else -> verify()
+            }
+        }
         result.putString("stream", if (outcome.isSuccess) "Quick Add device checks passed" else
-            "Quick Add device checks failed: " + outcome.exceptionOrNull()?.javaClass?.simpleName)
+            "Quick Add device checks failed: " + outcome.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + it.message })
         finish(if (outcome.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
+    }
+
+    private fun pin(expanded: Boolean) {
+        check(Build.VERSION.SDK_INT >= 28)
+        val app = targetContext
+        val activity = startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForIdleSync()
+        val manager = app.getSystemService(AppWidgetManager::class.java)
+        val widget = ComponentName(app, QuickAddWidget::class.java)
+        check(manager.isRequestPinAppWidgetSupported) { "The installed launcher cannot pin widgets" }
+        var queued = false
+        runOnMainSync {
+            manager.updateAppWidgetProviderInfo(widget,
+                if (expanded) "com.mywallet.tracker.EMULATOR_EXPANDED_WIDGET" else null)
+            queued = manager.requestPinAppWidget(widget, null, null)
+        }
+        check(queued) { "Launcher declined the widget pin request" }
     }
 
     private fun verify() {
