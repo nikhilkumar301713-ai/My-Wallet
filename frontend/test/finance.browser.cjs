@@ -305,6 +305,7 @@ async function capture(page, name) {
       await expenseMetric(other, 0);
       assert.equal(await statementCurrency.inputValue(), other);
       await page.getByRole("link", { name: "Analytics", exact: true }).click();
+      await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
       await page.getByLabel("Period", { exact: true }).selectOption("custom");
       await page.getByLabel("From", { exact: true }).fill(changed);
       await page.getByLabel("Through", { exact: true }).fill(changed);
