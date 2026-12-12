@@ -46,7 +46,7 @@ jobs:
           WALLET_API_URL: http://localhost:8304/api
           WALLET_BROWSER_URL: http://localhost:5184
           BROWSER_EXECUTABLE: /usr/bin/google-chrome
-          WALLET_SCREENSHOTS: spending-evidence/browser
+          WALLET_SCREENSHOTS: ${{ github.workspace }}/spending-evidence/browser
         run: |
           set -e
           mkdir -p spending-evidence
