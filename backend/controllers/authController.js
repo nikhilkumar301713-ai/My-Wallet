@@ -1,10 +1,12 @@
 import bcrypt from "bcryptjs";
 import { OAuth2Client } from "google-auth-library";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import User from "../models/userModel.js";
 import Category from "../models/categoryModel.js";
-import { genToken } from "../configs/token.js";
-import { sendMail, otpMailTemplate } from "../configs/Mail.js";
+import { genToken, sessionCookieOptions } from "../configs/token.js";
+import { sendMail, mailConfigured, otpMailTemplate } from "../configs/Mail.js";
+import { accountName, canVerifyPassword, clearReset, emailAddress, passwordHelp, publicUser, resetDigest, strongPassword } from "../services/accountSecurity.js";
+import { endpoint, httpError } from "../utils/ledger.js";
 
 const DEFAULT_CATEGORIES = [
   { name: "Salary", type: "income", color: "#22c55e", icon: "briefcase" },
@@ -25,150 +27,117 @@ const DEFAULT_CATEGORIES = [
   { name: "Other", type: "expense", color: "#64748b", icon: "more-horizontal" },
 ];
 
-const cookieOptions = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-};
-
-const isEmailString = (email) => typeof email === "string" && email.length <= 254 && Boolean(email.trim());
-
-export const signUp = async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
-    if (!name || !isEmailString(email) || !password) {
-      return res.status(400).json({ message: "All fields are required." });
-    }
-    const existing = await User.findOne({ email });
-    if (existing) {
-      return res.status(409).json({ message: "Email already registered." });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ message: "Password must be at least 6 characters." });
-    }
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, password: hashedPassword, currency: "INR" });
-
-    await Category.insertMany(
-      DEFAULT_CATEGORIES.map((c) => ({ ...c, user: user._id, isDefault: true }))
-    );
-
-    const token = genToken(user._id);
-    res.cookie("token", token, cookieOptions);
-
-    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user._doc;
-    res.status(201).json({ user: userData, token });
-  } catch (error) {
-    res.status(500).json({ message: "Sign up failed.", error: error.message });
-  }
-};
-
-export const login = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    if (!isEmailString(email)) return res.status(400).json({ message: "Invalid email or password." });
-    const user = await User.findOne({ email });
-    if (!user || !user.password) {
-      return res.status(400).json({ message: "Invalid email or password." });
-    }
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ message: "Invalid email or password." });
-    }
-    const token = genToken(user._id);
-    res.cookie("token", token, cookieOptions);
-
-    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user._doc;
-    res.status(200).json({ user: userData, token });
-  } catch (error) {
-    res.status(500).json({ message: "Login failed.", error: error.message });
-  }
-};
-
+const invalidLogin = "Invalid email or password.";
+const dummyHash = bcrypt.hashSync(randomBytes(24).toString("hex"), 10);
 const googleClient = new OAuth2Client();
+let pendingMail = 0;
 
-export const googleAuth = async (req, res) => {
+function authResponse(res, user, status = 200) {
+  const token = genToken(user);
+  res.set("Cache-Control", "no-store").cookie("token", token, sessionCookieOptions());
+  return res.status(status).json({ user: publicUser(user), token });
+}
+
+const seedDefaults = (user) => Category.insertMany(DEFAULT_CATEGORIES.map((c) => ({ ...c, user, isDefault: true })));
+
+export const signUp = endpoint(async (req, res) => {
+  const body = req.body || {};
+  const name = accountName(body.name);
+  const email = emailAddress(body.email);
+  if (!name || !email) throw httpError(400, "Provide a valid account name and email address.");
+  if (!strongPassword(body.password)) throw httpError(400, passwordHelp);
+  if (await User.exists({ email })) throw httpError(409, "Email already registered.");
+  const user = await User.create({ name, email, password: await bcrypt.hash(body.password, 10), currency: "INR" });
+  await seedDefaults(user._id);
+  authResponse(res, user, 201);
+});
+
+export const login = endpoint(async (req, res) => {
+  const { email: input, password } = req.body || {};
+  const email = emailAddress(input);
+  if (!email || !canVerifyPassword(password)) throw httpError(400, invalidLogin);
+  const user = await User.findOne({ email });
+  const matches = await bcrypt.compare(password, user?.password || dummyHash);
+  if (!user?.password || !matches) throw httpError(400, invalidLogin);
+  authResponse(res, user);
+});
+
+export const googleAuth = endpoint(async (req, res) => {
   const audience = process.env.GOOGLE_CLIENT_ID;
-  if (!audience) return res.status(503).json({ message: "Google sign-in is not configured." });
-  if (typeof req.body.credential !== "string") return res.status(400).json({ message: "Google credential required." });
+  if (!audience) throw httpError(503, "Google sign-in is not configured.");
+  const { credential } = req.body || {};
+  if (typeof credential !== "string" || credential.length < 1 || credential.length > 8192) {
+    throw httpError(400, "Google credential required.");
+  }
   let profile;
-  try {
-    profile = (await googleClient.verifyIdToken({ idToken: req.body.credential, audience })).getPayload();
-  } catch {
-    return res.status(401).json({ message: "Invalid Google credential." });
+  try { profile = (await googleClient.verifyIdToken({ idToken: credential, audience })).getPayload(); }
+  catch { throw httpError(401, "Invalid Google credential."); }
+  const email = emailAddress(profile?.email);
+  if (!profile?.email_verified || typeof profile.sub !== "string" || !profile.sub || !email) {
+    throw httpError(401, "Verified Google account required.");
   }
-  if (!profile.email_verified || !profile.sub || !profile.email) {
-    return res.status(401).json({ message: "Verified Google account required." });
+  let user = await User.findOne({ authProvider: "google", googleId: profile.sub });
+  if (!user) {
+    if (await User.exists({ email })) throw httpError(409, "Sign in using the method you originally registered with.");
+    user = await User.create({ name: accountName(profile.name) || email, email, googleId: profile.sub,
+      profileImage: profile.picture, authProvider: "google", currency: "INR" });
+    await seedDefaults(user._id);
   }
-  try {
-    let user = await User.findOne({ authProvider: "google", googleId: profile.sub });
-    if (!user) {
-      if (await User.exists({ email: profile.email })) {
-        return res.status(409).json({ message: "Sign in using the method you originally registered with." });
-      }
-      user = await User.create({ name: profile.name || profile.email, email: profile.email,
-        googleId: profile.sub, profileImage: profile.picture, authProvider: "google", currency: "INR" });
-      await Category.insertMany(DEFAULT_CATEGORIES.map((c) => ({ ...c, user: user._id, isDefault: true })));
-    }
-    const token = genToken(user._id);
-    res.cookie("token", token, cookieOptions);
-    const { password: _pw, resetOtp: _otp, resetOtpExpiry: _expiry, ...userData } = user.toObject();
-    return res.json({ user: userData, token });
-  } catch {
-    return res.status(500).json({ message: "Google sign-in failed." });
-  }
+  authResponse(res, user);
+});
+
+export const logout = (_req, res) => {
+  const { maxAge: _maxAge, ...options } = sessionCookieOptions();
+  res.set("Cache-Control", "no-store").clearCookie("token", options);
+  res.json({ message: "Logged out successfully." });
 };
 
-export const logout = async (req, res) => {
-  const { maxAge: _maxAge, ...options } = cookieOptions;
-  res.clearCookie("token", options);
-  res.status(200).json({ message: "Logged out successfully." });
-};
-
-export const forgotPassword = async (req, res) => {
-  try {
-    const { email } = req.body;
-    if (!isEmailString(email)) return res.status(400).json({ message: "Provide a valid email address." });
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ message: "No account found with this email." });
-    }
+export const forgotPassword = endpoint(async (req, res) => {
+  const email = emailAddress(req.body?.email);
+  if (!email) throw httpError(400, "Provide a valid email address.");
+  if (!mailConfigured()) throw httpError(503, "Password recovery is not configured.");
+  const user = await User.findOne({ email, password: { $type: "string" } }).select("email");
+  if (user && pendingMail < 4) {
+    const now = Date.now();
     const otp = randomInt(100000, 1000000).toString();
-    user.resetOtp = otp;
-    user.resetOtpExpiry = Date.now() + 10 * 60 * 1000;
-    await user.save();
-
-    await sendMail({
-      to: user.email,
-      subject: "MyWallet - Password Reset OTP",
-      html: otpMailTemplate(otp),
-    });
-
-    res.status(200).json({ message: "OTP sent to your email." });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to send OTP.", error: error.message });
+    const digest = resetDigest(user._id, otp);
+    pendingMail++;
+    try {
+      const issued = await User.updateOne({ _id: user._id, $or: [
+        { resetRequestedAt: { $exists: false } }, { resetRequestedAt: { $lte: new Date(now - 60000) } },
+      ] }, { $set: { resetOtpDigest: digest, resetOtpExpiry: new Date(now + 600000),
+        resetOtpAttempts: 0, resetRequestedAt: new Date(now) }, $unset: { resetOtp: "" } });
+      if (issued.modifiedCount) {
+        void sendMail({ to: user.email, subject: "My Wallet password reset code", html: otpMailTemplate(otp) })
+          .catch(async () => {
+            console.error("Password recovery delivery failed");
+            try { await User.updateOne({ _id: user._id, resetOtpDigest: digest }, { $unset: clearReset }); }
+            catch { console.error("Password recovery cleanup failed"); }
+          }).finally(() => { pendingMail--; });
+      } else pendingMail--;
+    } catch (error) { pendingMail--; throw error; }
   }
-};
+  res.set("Cache-Control", "no-store").json({ message: "If this account can reset its password, a code will be sent." });
+});
 
-export const resetPassword = async (req, res) => {
-  try {
-    const { email, otp, newPassword } = req.body;
-    if (!isEmailString(email)) return res.status(400).json({ message: "Provide a valid email address." });
-    const user = await User.findOne({ email });
-    if (!user || user.resetOtp !== otp || user.resetOtpExpiry < Date.now()) {
-      return res.status(400).json({ message: "Invalid or expired OTP." });
-    }
-    user.password = await bcrypt.hash(newPassword, 10);
-    user.resetOtp = undefined;
-    user.resetOtpExpiry = undefined;
-    await user.save();
-    res.status(200).json({ message: "Password reset successful. Please log in." });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to reset password.", error: error.message });
+export const resetPassword = endpoint(async (req, res) => {
+  const { email: input, otp, newPassword } = req.body || {};
+  const email = emailAddress(input);
+  if (!email || typeof otp !== "string" || !/^\d{6}$/.test(otp)) throw httpError(400, "Invalid or expired code.");
+  if (!strongPassword(newPassword)) throw httpError(400, passwordHelp);
+  const user = await User.findOne({ email, password: { $type: "string" } }).select("_id");
+  if (!user) throw httpError(400, "Invalid or expired code.");
+  const scope = { _id: user._id, resetOtpExpiry: { $gt: new Date() }, resetOtpAttempts: { $lt: 5 } };
+  const match = { ...scope, resetOtpDigest: resetDigest(user._id, otp) };
+  if (!await User.exists(match)) {
+    await User.updateOne(scope, { $inc: { resetOtpAttempts: 1 } });
+    throw httpError(400, "Invalid or expired code.");
   }
-};
+  const password = await bcrypt.hash(newPassword, 10);
+  const saved = await User.updateOne({ ...match, resetOtpExpiry: { $gt: new Date() } },
+    { $set: { password }, $unset: clearReset, $inc: { sessionVersion: 1 } });
+  if (!saved.modifiedCount) throw httpError(400, "Invalid or expired code.");
+  res.set("Cache-Control", "no-store").json({ message: "Password reset successful. Please log in." });
+});
 
-export const getCurrentUser = async (req, res) => {
-  res.status(200).json({ user: req.user });
-};
+export const getCurrentUser = (req, res) => res.json({ user: publicUser(req.user) });

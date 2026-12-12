@@ -5,6 +5,7 @@ const { join } = require("node:path");
 const web = process.env.WALLET_BROWSER_URL || "http://localhost:5173";
 const api = process.env.WALLET_API_URL || "http://localhost:8000/api";
 const executablePath = process.env.BROWSER_EXECUTABLE;
+const fixtureTls = process.env.WALLET_FIXTURE_TLS === "on" && new URL(web).hostname === "127.0.0.1";
 
 async function capture(page, name) {
   const directory = process.env.WALLET_SCREENSHOTS;
@@ -18,7 +19,7 @@ async function capture(page, name) {
   let page;
   const errors = [];
   try {
-    page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+    page = await browser.newPage({ ignoreHTTPSErrors: fixtureTls, viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
     page.setDefaultTimeout(14_000);
     page.on("pageerror", (error) => errors.push(error.message));
     const stamp = Date.now().toString();
@@ -28,6 +29,14 @@ async function capture(page, name) {
       body: JSON.stringify({ email: "smoke-" + stamp + "@wallet.example", name: "Avery Demo", password: "test-password" }),
     });
     assert.equal(signup.status, 201);
+    const login = await fetch(api + "/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "smoke-" + stamp + "@wallet.example", password: "test-password" }),
+    });
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get("set-cookie") || "", /HttpOnly.*SameSite=Lax/i);
+    if (web.startsWith("https:")) assert.match(login.headers.get("set-cookie") || "", /; Secure(?:;|$)/i);
+    await login.arrayBuffer();
     const account = await signup.json();
     const headers = { Authorization: "Bearer " + account.token, "Content-Type": "application/json" };
     async function seed(path, method, data) {
@@ -72,7 +81,7 @@ async function capture(page, name) {
     await seed("/bills", "POST", { ...billBody, name: "Phone plan", expectedMinor: 64900, category: "Mobile recharge" });
 
     await page.context().addCookies([{ name: "token", value: account.token, domain: new URL(web).hostname,
-      path: "/", httpOnly: true, sameSite: "Lax" }]);
+      path: "/", httpOnly: true, secure: web.startsWith("https:"), sameSite: "Lax" }]);
     await page.goto(web + "/dashboard");
     await page.getByRole("heading", { name: "Dashboard" }).waitFor();
     await page.getByText("Recorded net cash flow").waitFor();

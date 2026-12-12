@@ -1,77 +1,71 @@
 import Goal from "../models/goalModel.js";
+import { requireId } from "../services/bills.js";
+import { endpoint, httpError, isDay, major, parseMoneyInput, toMinor } from "../utils/ledger.js";
 
-export const createGoal = async (req, res) => {
-  try {
-    const { title, targetAmount, targetDate, icon } = req.body;
-    if (typeof title !== "string" || !title.trim() || title.trim().length > 120 ||
-      !Number.isFinite(Number(targetAmount)) || Number(targetAmount) <= 0 ||
-      (targetDate && !Number.isFinite(+new Date(targetDate)))) {
-      return res.status(400).json({ message: "Enter a goal name, positive target, and a valid date." });
-    }
-    const goal = await Goal.create({
-      user: req.userId,
-      title: title.trim(),
-      currency: req.user.currency || 'USD',
-      targetAmount,
-      targetDate,
-      icon,
-    });
-    res.status(201).json({ goal });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to create goal.", error: error.message });
+function goalFields(body, currency, editing) {
+  const { title, targetAmount, targetDate, icon } = body || {};
+  if (Object.keys(body || {}).some((key) => !["title", "targetAmount", "targetDate", "icon"].includes(key))) {
+    throw httpError(400, "Choose editable goal fields.");
   }
-};
-
-export const getGoals = async (req, res) => {
-  try {
-    const goals = await Goal.find({ user: req.userId }).sort({ createdAt: -1 });
-    res.status(200).json({ goals });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch goals.", error: error.message });
+  const amount = parseMoneyInput(targetAmount, currency);
+  if ((!editing || title !== undefined) && (typeof title !== "string" || !title.trim() || title.trim().length > 120) ||
+    (!editing || targetAmount !== undefined) && !amount ||
+    (targetDate != null && targetDate !== "" && !isDay(targetDate)) ||
+    (icon !== undefined && (typeof icon !== "string" || icon.length > 40))) {
+    throw httpError(400, "Enter a goal name, positive target, and a valid date.");
   }
-};
+  return { ...(title !== undefined && { title: title.trim() }), ...(amount && { targetAmount: major(amount, currency) }),
+    ...(targetDate !== undefined && { targetDate: targetDate || null }), ...(icon !== undefined && { icon }) };
+}
 
-export const contributeToGoal = async (req, res) => {
-  try {
-    const { amount } = req.body;
-    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-      return res.status(400).json({ message: "Enter a positive contribution amount." });
-    }
-    const goal = await Goal.findOne({ _id: req.params.id, user: req.userId });
-    if (!goal) return res.status(404).json({ message: "Goal not found." });
+export const createGoal = endpoint(async (req, res) => {
+  const currency = req.user.currency || "USD";
+  const fields = goalFields(req.body, currency, false);
+  res.status(201).json({ goal: await Goal.create({ user: req.userId, currency, ...fields }) });
+});
 
-    goal.savedAmount += Number(amount);
-    if (goal.savedAmount >= goal.targetAmount) {
-      goal.savedAmount = goal.targetAmount;
-      goal.status = "completed";
-    }
-    await goal.save();
-    res.status(200).json({ goal });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to update goal.", error: error.message });
+export const getGoals = endpoint(async (req, res) => res.json({
+  goals: await Goal.find({ user: req.userId }).sort({ createdAt: -1 }),
+}));
+
+async function updateOwnedGoal(req, modify) {
+  const query = { _id: requireId(req.params.id), user: req.userId };
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const goal = await Goal.findOne(query).lean();
+    if (!goal) throw httpError(404, "Goal not found.");
+    const currency = goal.currency || req.user.currency || "USD";
+    const changes = modify(goal, currency);
+    const result = await Goal.findOneAndUpdate({ ...query, targetAmount: goal.targetAmount,
+      savedAmount: goal.savedAmount, updatedAt: goal.updatedAt }, { $set: changes }, { returnDocument: "after" });
+    if (result) return result;
   }
-};
+  throw httpError(409, "The goal is being updated. Please try again.");
+}
 
-export const updateGoal = async (req, res) => {
-  try {
-    const goal = await Goal.findOneAndUpdate(
-      { _id: req.params.id, user: req.userId },
-      req.body,
-      { returnDocument: "after" }
-    );
-    if (!goal) return res.status(404).json({ message: "Goal not found." });
-    res.status(200).json({ goal });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to update goal.", error: error.message });
-  }
-};
+export const contributeToGoal = endpoint(async (req, res) => {
+  const goal = await updateOwnedGoal(req, (row, currency) => {
+    const contribution = parseMoneyInput(req.body?.amount, currency);
+    if (!contribution) throw httpError(400, "Enter a positive contribution using this currency's precision.");
+    const target = toMinor(row.targetAmount, currency);
+    const saved = toMinor(row.savedAmount ?? 0, currency);
+    const next = saved >= target ? saved : Math.min(target, saved + contribution);
+    return { savedAmount: major(next, currency), status: next >= target ? "completed" : "active" };
+  });
+  res.json({ goal });
+});
 
-export const deleteGoal = async (req, res) => {
-  try {
-    const goal = await Goal.findOneAndDelete({ _id: req.params.id, user: req.userId });
-    if (!goal) return res.status(404).json({ message: "Goal not found." });
-    res.status(200).json({ message: "Goal deleted." });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to delete goal.", error: error.message });
-  }
-};
+export const updateGoal = endpoint(async (req, res) => {
+  const goal = await updateOwnedGoal(req, (row, currency) => {
+    const fields = goalFields(req.body, currency, true);
+    const status = toMinor(row.savedAmount ?? 0, currency) >= toMinor(fields.targetAmount ?? row.targetAmount, currency) ?
+      "completed" : "active";
+    return { ...fields, status };
+  });
+  res.json({ goal });
+});
+
+export const deleteGoal = endpoint(async (req, res) => {
+  const goal = await Goal.findOneAndDelete({ _id: requireId(req.params.id), user: req.userId });
+  if (!goal) throw httpError(404, "Goal not found.");
+  res.json({ message: "Goal deleted." });
+});

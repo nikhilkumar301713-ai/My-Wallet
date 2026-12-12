@@ -4,6 +4,14 @@ export const CURRENCIES = Intl.supportedValuesOf("currency");
 export const currencyDigits = (currency) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
 export const toMinor = (value, currency) => Math.round(Number(value) * 10 ** currencyDigits(currency));
+export function parseMoneyInput(value, currency) {
+  if (!CURRENCIES.includes(currency) || !["string", "number"].includes(typeof value)) return null;
+  const decimal = String(value).trim();
+  const digits = currencyDigits(currency);
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(decimal) || decimal.length > 24 || (decimal.split(".")[1]?.length ?? 0) > digits) return null;
+  const minor = toMinor(decimal, currency);
+  return Number.isSafeInteger(minor) && minor > 0 && minor <= 100_000_000_000 ? minor : null;
+}
 export const major = (minor, currency) => minor / 10 ** currencyDigits(currency);
 export const dateKey = (date = new Date()) => new Date(+new Date(date) + INDIA_OFFSET).toISOString().slice(0, 10);
 export const dateStart = (day) => new Date(+new Date(day + "T00:00:00Z") - INDIA_OFFSET);
@@ -21,7 +29,7 @@ export function completedLedger(asOf, range) {
 }
 export const normalizeMerchant = (text) => String(text ?? "").normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-export const httpError = (status, message) => Object.assign(new Error(message), { status });
+export const httpError = (status, message) => Object.assign(new Error(message), { status, publicMessage: true });
 export const endpoint = (handler) => async (req, res, next) => {
   try { await handler(req, res, next); } catch (error) { next(error); }
 };

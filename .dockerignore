@@ -1,0 +1,13 @@
+.git
+.github
+**/.env*
+**/node_modules
+**/dist
+**/uploads
+**/coverage
+android
+docs
+tests
+frontend/test
+backend/test
+backend/scripts

@@ -19,6 +19,8 @@ jobs:
           --health-interval 10s --health-timeout 5s --health-retries 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -72,6 +74,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -107,6 +111,8 @@ jobs:
           --health-interval 10s --health-timeout 5s --health-retries 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -148,4 +154,69 @@ jobs:
         with:
           name: android-emulator-evidence
           path: emulator-evidence/
+          retention-days: 14
+
+  production-package:
+    runs-on: ubuntu-24.04
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 10s --health-timeout 5s --health-retries 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend && npm ci --prefix backend
+      - name: Build production image and start private staging
+        run: |
+          set -euo pipefail
+          docker build -t wallet-staging .
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          docker run -d --name wallet-stage --network host --read-only --tmpfs /tmp:size=64m \
+            --memory 1g --cpus 2 --security-opt no-new-privileges --cap-drop ALL \
+            -e JWT_SECRET -e HOST=127.0.0.1 -e PORT=8310 -e TRUST_PROXY_HOPS=1 \
+            -e FRONTEND_URL=https://127.0.0.1:8443 \
+            -e MONGODB_URL=mongodb://127.0.0.1:27017/wallet_release_fixture wallet-staging
+          mkdir -p production-evidence
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=wallet-ci \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/wallet.key" -out "$RUNNER_TEMP/wallet.crt" 2>/dev/null
+          node tests/staging-proxy.cjs "$RUNNER_TEMP/wallet.key" "$RUNNER_TEMP/wallet.crt" >production-evidence/proxy.log 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 \
+            --cacert "$RUNNER_TEMP/wallet.crt" https://127.0.0.1:8443/health/ready
+          curl --fail --silent --show-error --cacert "$RUNNER_TEMP/wallet.crt" \
+            -D production-evidence/health-headers.txt -o /dev/null https://127.0.0.1:8443/health/live
+          grep -qi '^strict-transport-security:' production-evidence/health-headers.txt
+          grep -qi '^content-security-policy:' production-evidence/health-headers.txt
+      - name: Exercise production browser and measure performance
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/wallet.crt
+          WALLET_BROWSER_URL: https://127.0.0.1:8443
+          WALLET_API_URL: https://127.0.0.1:8443/api
+          WALLET_FIXTURE_TLS: 'on'
+          BROWSER_EXECUTABLE: /usr/bin/google-chrome
+          WALLET_SCREENSHOTS: ${{ github.workspace }}/production-evidence/browser
+        run: |
+          set -euo pipefail
+          npm run test:browser --prefix frontend | tee production-evidence/browser.txt
+          node tests/production-performance.cjs | tee production-evidence/http-performance.json
+          node tests/statement-performance.mjs 86e869eb8b68add3656213a45d5c0779f9360157 | tee production-evidence/statement-performance.json
+          docker stats wallet-stage --no-stream --format '{{.MemUsage}}' >production-evidence/container-memory.txt
+      - name: Collect production evidence
+        if: always()
+        run: |
+          mkdir -p production-evidence
+          docker logs wallet-stage >production-evidence/startup.log 2>&1 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: production-readiness-evidence
+          path: production-evidence/
           retention-days: 14

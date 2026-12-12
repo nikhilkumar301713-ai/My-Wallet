@@ -1,6 +1,6 @@
 # My Wallet
 
-My Wallet tracks expenses, bills, budgets, and savings. This branch adds personalized expense categorization, a redesigned web dashboard, database-backed statements, an Android companion for payment notifications, and smart bill reminders. The [previously deployed demo](https://my-wallet-5uah.onrender.com/) may show an older version.
+My Wallet tracks income, expenses, bills, budgets, and savings across a React web app and a Kotlin Android companion. It supports local categorization, receipt and description entry, spending forecasts, and a grounded assistant. The [production readiness guide](docs/PRODUCTION_READINESS.md) covers the release package, verification, and private staging.
 
 | Feature | What you can do |
 | --- | --- |
@@ -8,8 +8,14 @@ My Wallet tracks expenses, bills, budgets, and savings. This branch adds persona
 | Reports & statements | Choose a daily, weekly, monthly, quarterly, yearly, or custom range. Export PDF or CSV, print, and configure monthly statements with in-app notifications. |
 | Link payment apps | Pair the Kotlin Android companion, select payment apps, and review detected outgoing INR payments. The app can queue detections offline and retry without duplicating a previously imported event. The web simulator is labeled and has separate totals. |
 | Bills & reminders | Set one-time or recurring bills, use a due-date calendar, record partial payments, review suggested recurring charges and payment matches, and see upcoming costs in forecasts and budgets. |
+| Quick Add and offline sync | Add expenses and income from the Android widget, and sync saved drafts when connectivity returns. [Android Quick Add](docs/ANDROID_QUICK_ADD.md) |
+| OCR and text entry | Scan a receipt or describe an expense, then review and explicitly confirm the entry. [Receipt and text entry](docs/RECEIPT_AND_TEXT_ENTRY.md) |
+| Forecasts and anomalies | Review upcoming costs, budget outlooks, and anomalies based on completed wallet records. [Spending intelligence](docs/SPENDING_INTELLIGENCE.md) |
+| Grounded AI assistant | Ask questions that reference verified records within your account, with optional, consent-based provider selection. [Assistant architecture](docs/GROUNDED_AI_ASSISTANT.md) |
 
 ## Screenshots
+
+![Wallet dashboard with synthetic accounts and transactions](docs/screenshots/phase-2/dashboard.webp)
 
 These are browser screenshots captured with synthetic data. The [Phase 2 screenshot index](docs/screenshots/phase-2/README.md) contains all 17 redesigned web pages. The payment screenshot below shows a labeled simulation.
 
@@ -49,10 +55,10 @@ These are browser screenshots captured with synthetic data. The [Phase 2 screens
    Get-Service MongoDB
    ```
 
-3. Clone the feature branch. If you already cloned the repository, open its folder and run `git fetch origin` followed by `git switch feature/my-wallet-advanced`.
+3. Clone the repository. If you already cloned it, open its existing folder.
 
    ```powershell
-   git clone --branch feature/my-wallet-advanced https://github.com/nikhilkumar301713-ai/My-Wallet.git
+   git clone https://github.com/nikhilkumar301713-ai/My-Wallet.git
    Set-Location My-Wallet
    ```
 
@@ -76,7 +82,7 @@ These are browser screenshots captured with synthetic data. The [Phase 2 screens
 6. Open a second PowerShell window in the same repository folder. Check the backend and start the web app. Keep this window open too.
 
    ```powershell
-   Invoke-RestMethod http://localhost:8000/
+   Invoke-RestMethod http://localhost:8000/health/ready
    npm.cmd --prefix frontend run dev -- --port 5173 --strictPort
    ```
 

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Moon, Sun } from "lucide-react";
 import toast from "react-hot-toast";
 import axios from "../utils/axiosInstance.js";
-import { setUser } from "../redux/userSlice.js";
+import { clearUser, setUser } from "../redux/userSlice.js";
 import { toggleTheme } from "../redux/themeSlice.js";
 import { PageHeading, Panel } from "../components/Design.jsx";
 import { errorMessage } from "../utils/finance.js";
@@ -59,11 +59,12 @@ export default function Settings({ profile = false }) {
         <form className="wallet-finance entry-form" onSubmit={(event) => update(event, async () => {
           await axios.put("/user/change-password", passwords);
           setPasswords({ currentPassword: "", newPassword: "" });
-        }, "Password changed")}>
+          dispatch(clearUser());
+        }, "Password changed. Sign in again.")}>
           <div className="entry-fields">
             <label>Current password<input type="password" autoComplete="current-password" required value={passwords.currentPassword}
               onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} /></label>
-            <label>New password<input type="password" autoComplete="new-password" required value={passwords.newPassword}
+            <label>New password<input type="password" autoComplete="new-password" minLength={8} required value={passwords.newPassword}
               onChange={(event) => setPasswords({ ...passwords, newPassword: event.target.value })} /></label>
           </div>
           <div className="wallet-actions"><button className="wallet-primary" disabled={busy}>Update password</button></div>

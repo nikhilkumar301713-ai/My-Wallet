@@ -66,7 +66,8 @@ export function startFinanceWorker() {
     catch (error) { console.error("Finance worker failed", error.name); }
     finally { running = false; }
   };
-  void tick();
-  const timer = setInterval(tick, 15 * 60_000);
+  let current = tick();
+  const timer = setInterval(() => { if (!running) current = tick(); }, 15 * 60_000);
   timer.unref();
+  return () => { clearInterval(timer); return current; };
 }

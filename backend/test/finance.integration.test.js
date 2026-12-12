@@ -3,20 +3,24 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import mongoose from "mongoose";
-import { app } from "../index.js";
+import { createApp } from "../index.js";
+import { runtimeConfig } from "../configs/runtime.js";
 import User from "../models/userModel.js";
 import Transaction from "../models/transactionModel.js";
 import { reminderSchedule, runFinanceJobs } from "../services/financeWorker.js";
 import { billSchedule, forecastBills } from "../services/bills.js";
 import { categorize } from "../services/categorization.js";
 import { paymentApps } from "../services/payments.js";
+import { resetDigest } from "../services/accountSecurity.js";
 import { buildStatement } from "../services/statements.js";
 import { dateKey, dateStart, plusDays } from "../utils/ledger.js";
 
 test("authenticated finance workflows against MongoDB", { skip: !process.env.TEST_MONGO_URL }, async (t) => {
   await mongoose.connect(process.env.TEST_MONGO_URL, { dbName: "wallet_test_" + randomUUID().replaceAll("-", "") });
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
-  const server = app.listen(0, "127.0.0.1");
+  const testOrigin = "http://localhost:5173";
+  const config = runtimeConfig({ ...process.env, NODE_ENV: "test", FRONTEND_URL: testOrigin }, false);
+  const server = createApp(config).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
@@ -112,6 +116,63 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
   assert.match(txCsv.toString(), /"Timestamp \(UTC\)".*"Tags"/);
   assert.match(txCsv.toString(), /household, utilities/);
   assert.doesNotMatch(txCsv.toString(), /Salary/);
+
+  await t.test("session revocation, reset replay, request origin and upload limits", async () => {
+    const account = await member("security");
+    const token = account.token;
+    const device = await call("/payments/devices", { token, method: "POST" }, 201);
+    const email = "security@wallet.example";
+    const otp = "436208";
+    const id = account.user._id;
+    assert.equal(account.user.password, undefined);
+    assert.equal((await fetch(base.replace(/\/api$/, "") + "/health/ready")).status, 200);
+    const cookieRequest = (origin) => fetch(base + "/user/theme", {
+      method: "PUT", headers: { Cookie: "token=" + token, "Content-Type": "application/json", ...(origin && { Origin: origin }) },
+      body: JSON.stringify({ darkMode: true }),
+    });
+    assert.equal((await cookieRequest("https://untrusted.wallet.example")).status, 403);
+    assert.equal((await cookieRequest()).status, 403);
+    assert.equal((await cookieRequest(testOrigin)).status, 200);
+    const profileUpload = (type, size) => {
+      const form = new FormData();
+      form.append("profileImage", new Blob([Buffer.alloc(size)], { type }), "test.png");
+      return fetch(base + "/user/profile", { method: "PUT", headers: { Authorization: "Bearer " + token }, body: form });
+    };
+    assert.equal((await profileUpload("image/png", 2 * 1024 * 1024 + 1)).status, 413);
+    assert.equal((await profileUpload("image/svg+xml", 1024)).status, 415);
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      const forgot = (email) => call("/auth/forgot-password", { method: "POST", body: { email } }, 503);
+      assert.deepEqual(await forgot(email), await forgot("unregistered@wallet.example"));
+    }
+    await User.updateOne({ _id: id }, { $set: { resetOtpDigest: resetDigest(id, otp),
+      resetOtpExpiry: new Date(Date.now() + 60_000), resetOtpAttempts: 0 } });
+    const reset = (otp) => request("/auth/reset-password", { method: "POST", body: { email, otp, newPassword: "new-wallet-password" } });
+    assert.equal((await reset("123000")).response.status, 400);
+    const [first, second] = await Promise.all([reset(otp), reset(otp)]);
+    assert.deepEqual([first.response.status, second.response.status].sort(), [200, 400]);
+    await call("/reports/statement", { token }, 401);
+    await call("/payments/device/session", { token: device.token }, 401);
+    const updated = await call("/auth/login", { method: "POST", body: { email, password: "new-wallet-password" } });
+    await call("/reports/statement", { token: updated.token });
+    const stored = await User.findById(id).lean();
+    assert.equal(stored.resetOtpDigest, undefined);
+    assert.equal(stored.sessionVersion, 1);
+  });
+
+  await t.test("goal fields are account-scoped and concurrent contributions accumulate", async () => {
+    const account = await member("goals");
+    const token = account.token;
+    const { goal } = await call("/goals", { token, method: "POST", body: { title: "Synthetic goal", targetAmount: 100 } }, 201);
+    const path = "/goals/" + goal._id;
+    await call(path, { token: bob.token, method: "PUT", body: { title: "Other owner" } }, 404);
+    await call(path, { token, method: "PUT", body: { savedAmount: 99 } }, 400);
+    await Promise.all(Array.from({ length: 8 }, () => call(path + "/contribute", { token, method: "PUT", body: { amount: 1.25 } })));
+    assert.equal((await call("/goals", { token })).goals[0].savedAmount, 10);
+    const cat = (await call("/user/categories", { token })).categories.find((item) => item.name === "Shopping");
+    for (const [currency, amount] of [["JPY", 2.5], ["KWD", 0.1234], ["INR", true]]) {
+      await call("/transactions", { token, method: "POST", body: { category: cat._id, type: "expense", currency, amount } }, 400);
+    }
+  });
 
   await t.test("local model, review, personalization and simulation isolation", async () => {
     const predictOptions = (body, owner = token) => ({ method: "POST", token: owner, body });
@@ -348,6 +409,30 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.equal(after.occurrences.find((row) => row.bill === bill._id).status, "paid");
     await call("/payments/device/session", { token: device, method: "DELETE" }, 204);
     assert.equal((await post(draft)).response.status, 401);
+  });
+
+  await t.test("concurrent links reserve a bill balance once across distinct transactions", async () => {
+    const account = await member("competing-bill-links");
+    const token = account.token;
+    const date = new Date(Date.now() + 4 * 60_000);
+    const day = dateKey(date);
+    await call("/bills", { token, method: "POST", body: { name: "Shared reservation",
+      merchant: "Shared reservation", currency: "INR", category: "Internet",
+      expectedMinor: 10000, startDue: day, recurrence: "once" } }, 201);
+    const occurrences = "/bills?from=" + day + "&through=" + day;
+    const { occurrences: [bill] } = await call(occurrences, { token });
+    const category = (await call("/user/categories", { token })).categories.find((row) => row.type === "expense")._id;
+    const rows = await Transaction.insertMany(Array.from({ length: 2 }, () => ({
+      user: account.user._id, category, type: "expense", currency: "INR", date,
+      amount: 70, amountMinor: 7000, source: "manual", merchant: "Shared reservation",
+    })));
+    const link = (row) => request("/bills/matches/" + row._id, { token, method: "PUT", body: { occurrence: bill._id } });
+    const results = await Promise.all(rows.map(link));
+    assert.deepEqual(results.map((row) => row.response.status).sort(), [200, 409]);
+    assert.equal((await link(rows[results.findIndex((row) => row.response.ok)])).response.status, 200);
+    const { occurrences: [remaining] } = await call(occurrences, { token });
+    assert.equal(remaining.paidMinor, 0);
+    assert.equal(remaining.scheduledMinor, 7000);
   });
 
   await t.test("bill reservations retain eligible linked payments after the query cutoff", async () => {

@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!backend/.env.production.example
 .npm-cache/
 *.apk
 *.aab
