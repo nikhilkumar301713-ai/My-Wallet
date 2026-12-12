@@ -93,6 +93,7 @@ export function planWalletQuestion(question, { now = new Date(), currency, categ
   if (matches.length > 1) return clarify("Which single expense category should I use?");
   const category = matches[0];
   if (comparison) {
+    if (/\b(?:at|merchant)\s+["“]/.test(text)) return clarify("Ask about one period at a time to compare an individual merchant’s totals.");
     const comparisonText = unquoted.toLowerCase();
     const clean = comparisonText.replace(/\b(?:this|last|previous) month\b/g, "");
     if (/\b(?:week|quarter|year|days|tomorrow|yesterday)\b|\d{4}|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b/.test(clean)) {
@@ -109,7 +110,6 @@ export function planWalletQuestion(question, { now = new Date(), currency, categ
     const prior = addMonths(start, -1);
     const priorEnd = plusDays(prior, Math.min(daysApart(prior, plusDays(start, -1)), Number(today.slice(8)) - 1));
     const end = plusDays(start, daysApart(prior, priorEnd));
-    if (/\b(?:at|merchant)\s+["“]/.test(text)) return clarify("Ask about one period at a time to compare an individual merchant’s totals.");
     const common = { range: shortRange(start, end), prior: shortRange(prior, priorEnd), currency: unit,
       ...(category && { category: String(category._id) }) };
     return kind("compare_periods", common);

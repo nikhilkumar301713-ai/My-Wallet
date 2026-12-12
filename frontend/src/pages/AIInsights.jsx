@@ -29,7 +29,7 @@ const AIInsights = () => {
   };
 
   return (
-    <div className="wallet-finance">
+    <div className="wallet-finance ai-insights-page">
       <PageHeading title="AI insights" description="Review expense categorization, spending patterns and projected expenses." />
       <WalletAssistant currencies={currencies} />
       <CategorizationInsights />

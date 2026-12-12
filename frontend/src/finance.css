@@ -326,5 +326,9 @@
 .assistant-form textarea { inline-size: 100%; min-width: 0; }
 @media (max-width: 640px) {
   .assistant-controls { grid-template-columns: minmax(0, 1fr); }
+  .assistant-controls select { max-width: 100%; }
+  .ai-insights-page .wallet-list > li { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .ai-insights-page .wallet-list > li > * { min-width: 0; max-width: 100%; }
+  .ai-insights-page .wallet-list .wallet-status { white-space: normal; }
   .assistant-thread { max-height: 26rem; }
 }

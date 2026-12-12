@@ -450,7 +450,11 @@ async function capture(page, name) {
     const latest = thread.locator(".assistant-turn").last();
     await latest.getByText("4,186 JPY", { exact: false }).waitFor();
     assert.equal(await latest.getByText("12.345 KWD", { exact: false }).count(), 0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 395);
+    const mobileLayout = await page.evaluate(() => ({ width: document.documentElement.scrollWidth,
+      overflowing: [...document.querySelectorAll("main *")].filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+        .slice(0, 10).map((element) => element.tagName + "." + (typeof element.className === "string" ? element.className : "")),
+    }));
+    assert.equal(mobileLayout.width, 395, JSON.stringify(mobileLayout.overflowing));
     await capture(page, "grounded-assistant-mobile.png");
     assert.deepEqual(errors, []);
     console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile. Receipt OCR, description review, explicit confirmation and duplicate warnings passed. Grounded assistant answers, currency clarification and desktop/mobile sources passed.");
