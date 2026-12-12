@@ -1,4 +1,5 @@
 import express from "express";
+import { withBillWrite } from "../services/billWrites.js";
 import isAuth from "../middlewares/isAuth.js";
 import { Bill, Occurrence } from "../models/billModel.js";
 import Transaction from "../models/transactionModel.js";
@@ -10,6 +11,7 @@ import { predictExpenses } from "../services/expenseForecast.js";
 
 const router = express.Router();
 router.use(isAuth);
+const billWrite = (handler) => endpoint((req, res) => withBillWrite(req.userId, () => handler(req, res)));
 
 router.get("/", endpoint(async (req, res) => {
   const asOf = new Date();
@@ -32,9 +34,8 @@ router.get("/", endpoint(async (req, res) => {
   ]);
   const recommendations = monthly.forecasts.map((row) => {
     const currency = req.user.currency || "USD";
-    const billsBudgeted = budgets.filter((b) => b.category?.name === "Bills & Utilities");
-    const budgetedMinor = row.currency === currency ?
-      billsBudgeted.reduce((sum, b) => sum + toMinor(b.limitAmount, currency), 0) : 0;
+    const billsBudgeted = budgets.filter((b) => b.category?.name === "Bills & Utilities" && (b.currency || currency) === row.currency);
+    const budgetedMinor = billsBudgeted.reduce((sum, b) => sum + toMinor(b.limitAmount, row.currency), 0);
     const utilityMinor = ["Electricity", "Water", "Internet", "Mobile recharge"].reduce(
       (sum, category) => sum + (row.byCategory[category] || 0), 0);
     return { currency: row.currency, reserveMinor: row.remainingMinor,
@@ -64,7 +65,7 @@ router.post("/", endpoint(async (req, res) => {
   res.status(201).json({ bill });
 }));
 
-router.put("/:id", endpoint(async (req, res) => {
+router.put("/:id", billWrite(async (req, res) => {
   const bill = await Bill.findOneAndUpdate({ _id: requireId(req.params.id), user: req.userId, archivedAt: null },
     billInput(req.body), { returnDocument: "after" });
   if (!bill) throw httpError(404, "Bill not found.");
@@ -83,7 +84,7 @@ router.put("/:id", endpoint(async (req, res) => {
   res.json({ bill });
 }));
 
-router.delete("/:id", endpoint(async (req, res) => {
+router.delete("/:id", billWrite(async (req, res) => {
   const id = requireId(req.params.id);
   const bill = await Bill.findOneAndUpdate({ _id: id, user: req.userId, archivedAt: null },
     { $set: { archivedAt: new Date() }, $unset: { identity: "", predictionKey: "" } });
@@ -93,7 +94,7 @@ router.delete("/:id", endpoint(async (req, res) => {
 
 router.get("/predictions", endpoint(async (req, res) => res.json({ predictions: await getPredictions(req.userId) })));
 
-router.put("/occurrences/:id/paid", endpoint(async (req, res) => {
+router.put("/occurrences/:id/paid", billWrite(async (req, res) => {
   const { manualPaidMinor } = req.body;
   const item = await Occurrence.findOne({ _id: requireId(req.params.id), user: req.userId, voided: false });
   if (!item) throw httpError(404, "Bill occurrence not found.");
@@ -119,7 +120,7 @@ router.get("/matches/:id", endpoint(async (req, res) => {
   res.json({ linked: tx.billOccurrence, candidates: tx.billOccurrence ? [] : await paymentCandidates(tx) });
 }));
 
-router.put("/matches/:id", endpoint(async (req, res) => {
+router.put("/matches/:id", billWrite(async (req, res) => {
   const occurrence = requireId(req.body.occurrence);
   const transaction = { _id: requireId(req.params.id), user: req.userId };
   const tx = await Transaction.findOne(transaction);

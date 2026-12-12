@@ -40,10 +40,11 @@ export function summarize(transactions, budgets, range, budgetCurrency, billFore
   const actualByBudget = new Map();
   for (const tx of transactions) {
     const unit = currencies.get(tx.currency) || { currency: tx.currency, incomeMinor: 0, expenseMinor: 0,
-      categories: new Map(), apps: new Map() };
+      categories: new Map(), apps: new Map(), expenses: [] };
     if (tx.type === "income") unit.incomeMinor += tx.amountMinor;
     if (tx.type === "expense") {
       unit.expenseMinor += tx.amountMinor;
+      unit.expenses.push(tx.amountMinor);
       accumulate(unit.categories, tx.category, tx.amountMinor);
       accumulate(unit.apps, tx.paymentApp || "Manual / other", tx.amountMinor);
       accumulate(actualByBudget, tx.date.slice(0, 7) + "/" + tx.categoryId + "/" + tx.currency, tx.amountMinor);
@@ -71,11 +72,11 @@ export function summarize(transactions, budgets, range, budgetCurrency, billFore
     const insights = [];
     if (largest) insights.push(row.currency + " spending was concentrated in " + largest.label +
       " (" + concentration + "% of recorded expenses).");
-    const samples = transactions.filter((tx) => tx.currency === row.currency && tx.type === "expense");
+    const samples = currencies.get(row.currency).expenses;
     if (samples.length >= 6) {
-      const center = median(samples.map((tx) => tx.amountMinor));
-      const deviation = median(samples.map((tx) => Math.abs(tx.amountMinor - center)));
-      const unusual = samples.filter((tx) => tx.amountMinor > Math.max(3 * center, center + 4 * deviation));
+      const center = median(samples);
+      const deviation = median(samples.map((amount) => Math.abs(amount - center)));
+      const unusual = samples.filter((amount) => amount > Math.max(3 * center, center + 4 * deviation));
       if (unusual.length) insights.push(unusual.length + " " + row.currency +
         " expense(s) were unusually large relative to typical payments in this range.");
     }

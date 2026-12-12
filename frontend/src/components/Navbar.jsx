@@ -25,7 +25,7 @@ export default function Navbar({ openEntry }) {
 
   async function logout() {
     try {
-      await axios.get("/auth/logout");
+      await axios.post("/auth/logout");
       dispatch(clearUser());
       navigate("/login");
     } catch {

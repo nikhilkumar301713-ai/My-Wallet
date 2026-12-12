@@ -15,10 +15,16 @@ const userSchema = new mongoose.Schema(
       notify: { type: Boolean, default: true },
     },
     darkMode: { type: Boolean, default: false },
-    resetOtp: { type: String },
+    sessionVersion: { type: Number, default: 0 },
+    resetOtp: { type: String }, // legacy value removed when a new challenge is issued
+    resetOtpDigest: { type: String },
+    resetOtpAttempts: { type: Number },
+    resetRequestedAt: { type: Date },
     resetOtpExpiry: { type: Date },
   },
   { timestamps: true }
 );
+
+userSchema.index({ googleId: 1 }, { unique: true, partialFilterExpression: { googleId: { $type: "string" } } });
 
 export default mongoose.model("User", userSchema);

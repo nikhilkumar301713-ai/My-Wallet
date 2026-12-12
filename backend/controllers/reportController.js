@@ -50,7 +50,7 @@ export const getTrend = async (req, res) => {
       ({ month, income: major(income, targetCurrency), expense: major(expense, targetCurrency) }));
     res.status(200).json({ trend, currency: targetCurrency, unconverted });
   } catch (error) {
-    res.status(500).json({ message: "Failed to fetch trend report.", error: error.message });
+    res.status(500).json({ message: "Failed to fetch trend report." });
   }
 };
 
@@ -71,7 +71,7 @@ export const convertCurrency = async (req, res) => {
     }
     res.status(200).json({ result: data.conversion_result, rate: data.conversion_rate });
   } catch (error) {
-    res.status(500).json({ message: "Failed to convert currency.", error: error.message });
+    res.status(500).json({ message: "Failed to convert currency." });
   }
 };
 
@@ -89,6 +89,6 @@ export const getExportData = async (req, res) => {
 
     res.status(200).json({ transactions });
   } catch (error) {
-    res.status(500).json({ message: "Failed to fetch export data.", error: error.message });
+    res.status(500).json({ message: "Failed to fetch export data." });
   }
 };

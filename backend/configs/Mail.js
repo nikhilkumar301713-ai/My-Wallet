@@ -1,33 +1,17 @@
 import nodemailer from "nodemailer";
-import dotenv from "dotenv"
-dotenv.config()
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+
+export const mailConfigured = () => Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
 
 export const sendMail = async ({ to, subject, html }) => {
+  if (!mailConfigured()) throw new Error("Mail is not configured");
+  const transport = nodemailer.createTransport({ service: "gmail",
+    auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+    connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 8000,
+  });
   try {
-    await transporter.sendMail({
-      from: `"MyWallet" <${process.env.EMAIL_USER}>`,
-      to,
-      subject,
-      html,
-    });
-  } catch (error) {
-    console.error("Email send failed:", error.message);
-    throw error;
-  }
+    await transport.sendMail({ from: process.env.EMAIL_USER, to, subject, html });
+  } finally { transport.close(); }
 };
 
-export const otpMailTemplate = (otp) => `
-  <div style="font-family: sans-serif; max-width: 480px; margin: auto;">
-    <h2>MyWallet Password Reset</h2>
-    <p>Your OTP for resetting your password is:</p>
-    <h1 style="letter-spacing: 4px;">${otp}</h1>
-    <p>This OTP is valid for 10 minutes. If you did not request this, please ignore this email.</p>
-  </div>
-`;
+export const otpMailTemplate = (otp) => "<p>Your My Wallet password reset code is <strong>" + otp +
+  "</strong>. It expires in 10 minutes.</p>";

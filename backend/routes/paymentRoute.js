@@ -1,6 +1,7 @@
 import express from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import isAuth from "../middlewares/isAuth.js";
+import { requestLimit } from "../middlewares/requestLimit.js";
 import { Detection, PaymentDevice } from "../models/detectionModel.js";
 import Category from "../models/categoryModel.js";
 import User from "../models/userModel.js";
@@ -18,22 +19,26 @@ const deviceAuth = endpoint(async (req, res, next) => {
   if (!token) throw httpError(401, "Pair this Android device in Link Payment Apps.");
   const device = await PaymentDevice.findOne({ digest: digest(token), expiresAt: { $gt: new Date() } }).lean();
   if (!device) throw httpError(401, "Device access expired or was revoked.");
+  const owner = await User.findById(device.user).select("sessionVersion currency").lean();
+  if (!owner || (owner.sessionVersion ?? 0) !== (device.sessionVersion ?? 0)) {
+    throw httpError(401, "Device access expired or was revoked.");
+  }
   if (!device.lastSeenAt || Date.now() - +device.lastSeenAt > 60_000) {
     await PaymentDevice.updateOne({ _id: device._id }, { $max: { lastSeenAt: new Date() } });
   }
   req.userId = device.user;
   req.deviceId = device._id;
+  req.deviceOwner = owner;
   next();
 });
 
-router.use("/device", deviceAuth);
+router.use("/device", requestLimit({ capacity: 240, intervalMs: 60000 }), deviceAuth,
+  requestLimit({ capacity: 120, intervalMs: 60000 }, (req) => String(req.deviceId)));
 addWidgetDeviceRoutes(router);
 
 router.get("/device/session", endpoint(async (req, res) => {
   await PaymentDevice.updateOne({ _id: req.deviceId, pairedAt: null }, { $set: { pairedAt: new Date() } });
-  const user = await User.findById(req.userId).select("currency").lean();
-  if (!user) throw httpError(401, "Device account is unavailable.");
-  res.set("Cache-Control", "no-store").json({ userId: req.userId, currency: user.currency });
+  res.set("Cache-Control", "no-store").json({ userId: req.userId, currency: req.deviceOwner.currency });
 }));
 router.delete("/device/session", endpoint(async (req, res) => {
   await PaymentDevice.deleteOne({ _id: req.deviceId, user: req.userId });
@@ -76,7 +81,7 @@ router.get("/", endpoint(async (req, res) => {
   const [history, devices, apps, demo] = await Promise.all([
     Detection.find(filter).sort({ _id: -1 }).limit(51)
       .populate({ path: "transaction", populate: { path: "category" } }).lean(),
-    PaymentDevice.find({ user: req.userId, expiresAt: { $gt: new Date() } }).select("createdAt expiresAt pairedAt lastSeenAt").lean(),
+    PaymentDevice.find({ user: req.userId, expiresAt: { $gt: new Date() }, sessionVersion: (req.user.sessionVersion ?? 0) || { $in: [null, 0] } }).select("createdAt expiresAt pairedAt lastSeenAt").lean(),
     Detection.aggregate([{ $match: { user: req.userId, simulated: false } }, {
       $group: { _id: "$app", latest: { $max: "$observedAt" }, detections: { $sum: 1 },
         recorded: { $sum: { $cond: [{ $eq: ["$outcome", "recorded"] }, 1, 0] } } },
@@ -90,9 +95,9 @@ router.get("/", endpoint(async (req, res) => {
   });
 }));
 
-router.post("/devices", endpoint(async (req, res) => {
+router.post("/devices", requestLimit({ capacity: 12, intervalMs: 60000 }, (req) => String(req.userId)), endpoint(async (req, res) => {
   const token = "mw_" + randomBytes(32).toString("hex");
-  const device = await PaymentDevice.create({ user: req.userId, digest: digest(token),
+  const device = await PaymentDevice.create({ user: req.userId, digest: digest(token), sessionVersion: req.user.sessionVersion ?? 0,
     expiresAt: new Date(Date.now() + 180 * DAY) });
   res.set("Cache-Control", "no-store").status(201).json({ id: device._id, token, expiresAt: device.expiresAt });
 }));

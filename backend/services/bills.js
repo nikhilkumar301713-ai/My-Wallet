@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { withBillWrite } from "./billWrites.js";
 import { Bill, Occurrence, billCategories, intervals } from "../models/billModel.js";
 import Transaction from "../models/transactionModel.js";
 import { CURRENCIES, DAY, completedLedger, dateKey, eligibleLedgerPayments, httpError, incompletePaymentStatuses, isDay, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
@@ -115,14 +116,16 @@ export async function paymentCandidates(tx) {
 
 export async function autoMatch(tx) {
   if (!tx?._id || tx.billOccurrence || !["notification", "widget"].includes(tx.source)) return;
-  const candidates = await paymentCandidates(tx);
-  if (candidates.length !== 1 || candidates[0].remainingMinor - candidates[0].scheduledMinor !== tx.amountMinor) return;
-  try {
-    await Transaction.updateOne({ _id: tx._id, user: tx.user, billOccurrence: null },
-      { $set: { billOccurrence: candidates[0]._id, autoBillSlot: candidates[0]._id } });
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-  }
+  return withBillWrite(tx.user, async () => {
+    const candidates = await paymentCandidates(tx);
+    if (candidates.length !== 1 || candidates[0].remainingMinor - candidates[0].scheduledMinor !== tx.amountMinor) return;
+    try {
+      await Transaction.updateOne({ _id: tx._id, user: tx.user, billOccurrence: null },
+        { $set: { billOccurrence: candidates[0]._id, autoBillSlot: candidates[0]._id } });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
+  });
 }
 
 const median = (items) => [...items].sort((a, b) => a - b)[Math.floor(items.length / 2)];

@@ -3,14 +3,14 @@ import Category from "../models/categoryModel.js";
 import Transaction from "../models/transactionModel.js";
 import { forecastBills, requireId } from "../services/bills.js";
 import { statementRange } from "../services/statements.js";
-import { completedLedger, dateKey, endpoint, httpError, major, toMinor } from "../utils/ledger.js";
+import { completedLedger, dateKey, endpoint, httpError, major, parseMoneyInput, toMinor } from "../utils/ledger.js";
 
 export const createBudget = endpoint(async (req, res) => {
   const { category, limitAmount, month, year } = req.body;
   const key = { user: req.userId, category: requireId(category), month, year };
   const existing = Number.isInteger(month) && Number.isInteger(year) ? await Budget.findOne(key).select("currency").lean() : null;
   const currency = existing?.currency || req.user.currency || "USD";
-  const minor = toMinor(limitAmount, currency);
+  const minor = parseMoneyInput(limitAmount, currency);
   if (!Number.isSafeInteger(minor) || minor <= 0 || !Number.isInteger(month) || month < 1 || month > 12 ||
     !Number.isInteger(year) || year < 1900 || year > 2199 ||
     !await Category.exists({ _id: requireId(category), user: req.userId, type: "expense" })) {

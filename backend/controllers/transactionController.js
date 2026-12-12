@@ -5,7 +5,7 @@ import Category from "../models/categoryModel.js";
 import { requireId } from "../services/bills.js";
 import { csvCell } from "../services/statementExport.js";
 import { statementRange } from "../services/statements.js";
-import { CURRENCIES, completedLedger, dateStart, endpoint, httpError, incompletePaymentStatuses, isDay, major, plusDays, toMinor } from "../utils/ledger.js";
+import { CURRENCIES, completedLedger, dateStart, endpoint, httpError, incompletePaymentStatuses, isDay, major, parseMoneyInput, plusDays, toMinor } from "../utils/ledger.js";
 import { categorize, categoryMetadata, correctionFor } from "../services/categorization.js";
 import { getExchangeRates } from "../utils/currency.js";
 
@@ -24,7 +24,7 @@ async function transactionFields(user, body, current = {}, suggest = false) {
   const merchant = body.merchant ?? current.merchant ?? "";
   const paymentMethod = body.paymentMethod ?? current.paymentMethod ?? "cash";
   const date = new Date(body.date ?? current.date ?? Date.now());
-  const amountMinor = CURRENCIES.includes(currency) ? toMinor(amount, currency) : NaN;
+  const amountMinor = parseMoneyInput(amount, currency);
   if (!["expense", "income"].includes(type) || !Number.isSafeInteger(amountMinor) ||
     amountMinor <= 0 || amountMinor > 100_000_000_000 || !Number.isFinite(+date) ||
     typeof note !== "string" || note.length > 1000 || typeof merchant !== "string" || merchant.length > 100 ||
