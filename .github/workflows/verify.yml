@@ -34,6 +34,8 @@ jobs:
           JWT_SECRET: ci-test-signing-only
       - run: npm run lint --prefix frontend
       - run: npm run build --prefix frontend
+        env:
+          VITE_API_URL: http://localhost:8304/api
       - run: npm audit --omit=dev --prefix backend && npm audit --omit=dev --prefix frontend
       - name: Run browser regression and spending evaluation
         env:
@@ -42,7 +44,6 @@ jobs:
           FINANCE_WORKER: 'off'
           PORT: 8304
           FRONTEND_URL: http://localhost:5184
-          VITE_API_URL: http://localhost:8304/api
           WALLET_API_URL: http://localhost:8304/api
           WALLET_BROWSER_URL: http://localhost:5184
           BROWSER_EXECUTABLE: /usr/bin/google-chrome
@@ -52,7 +53,7 @@ jobs:
           mkdir -p spending-evidence
           node backend/scripts/evaluateSpending.js > spending-evidence/evaluation.json
           npm --prefix backend start > spending-evidence/api.log 2>&1 &
-          npm --prefix frontend run dev -- --host 127.0.0.1 --port 5184 --strictPort > spending-evidence/web.log 2>&1 &
+          npm --prefix frontend run preview -- --host 127.0.0.1 --port 5184 --strictPort > spending-evidence/web.log 2>&1 &
           for url in http://localhost:8304/ "$WALLET_BROWSER_URL"; do
             curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent "$url" > /dev/null
           done
