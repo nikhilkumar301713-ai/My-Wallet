@@ -53,6 +53,7 @@ jobs:
           mkdir -p spending-evidence
           node backend/scripts/evaluateSpending.js > spending-evidence/evaluation.json
           node backend/scripts/evaluateEntry.js > spending-evidence/entry-evaluation.json
+          node backend/scripts/evaluateAssistant.js > spending-evidence/assistant-evaluation.json
           npm --prefix backend start > spending-evidence/api.log 2>&1 &
           npm --prefix frontend run preview -- --host 127.0.0.1 --port 5184 --strictPort > spending-evidence/web.log 2>&1 &
           for url in http://localhost:8304/ "$WALLET_BROWSER_URL"; do

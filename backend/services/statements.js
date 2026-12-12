@@ -88,24 +88,32 @@ export function summarize(transactions, budgets, range, budgetCurrency, billFore
   return { totals, performance, insights, bills: billForecast, transactionCount: transactions.length };
 }
 
-export async function buildStatement(user, range, asOf = new Date(), currency) {
-  const [records, budgets, bills] = await Promise.all([
-    Transaction.find({ user: user._id, ...completedLedger(asOf, range) })
-      .select("date type currency amount amountMinor category paymentApp paymentMethod source paymentStatus merchant reference note")
-      .populate({ path: "category", match: { user: user._id }, select: "name" }).sort({ date: -1, _id: -1 }).lean(),
-    Budget.find({ user: user._id, $expr: { $and: [
-      { $gte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.start.slice(0, 7).replace("-", ""))] },
-      { $lte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.end.slice(0, 7).replace("-", ""))] },
-    ] } }).populate({ path: "category", match: { user: user._id }, select: "name" }).sort({ year: 1, month: 1 }).lean(),
-    forecastBills(user._id, range.start, range.end, asOf),
-  ]);
-  const transactions = records.map((tx) => ({
+export async function readStatementTransactions(user, range, asOf, { limit, details = true } = {}) {
+  const fields = "date type currency amount amountMinor category paymentApp paymentMethod source paymentStatus merchant";
+  const lookup = Transaction.find({ user, ...completedLedger(asOf, range) })
+    .select(fields + (details ? " reference note" : ""))
+    .populate({ path: "category", match: { user }, select: "name" }).sort({ date: -1, _id: -1 });
+  if (limit) lookup.limit(limit + 1).maxTimeMS(5000);
+  const records = await lookup.lean();
+  if (limit && records.length > limit) throw httpError(422, "Too many transactions for this range. Ask about a shorter period.");
+  return records.map((tx) => ({
     id: String(tx._id), date: dateKey(tx.date), timestamp: tx.date.toISOString(), currency: tx.currency || "USD",
     type: tx.type, amountMinor: tx.amountMinor ?? toMinor(tx.amount, tx.currency || "USD"),
     category: tx.category?.name || "Uncategorized", categoryId: String(tx.category?._id || ""),
     paymentApp: tx.paymentApp || "", paymentMethod: tx.paymentMethod || "", source: tx.source || "manual",
     status: tx.paymentStatus || "recorded", merchant: tx.merchant || "", reference: tx.reference || "", note: tx.note || "",
   }));
+}
+
+export async function buildStatement(user, range, asOf = new Date(), currency) {
+  const [transactions, budgets, bills] = await Promise.all([
+    readStatementTransactions(user._id, range, asOf),
+    Budget.find({ user: user._id, $expr: { $and: [
+      { $gte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.start.slice(0, 7).replace("-", ""))] },
+      { $lte: [{ $add: [{ $multiply: ["$year", 100] }, "$month"] }, Number(range.end.slice(0, 7).replace("-", ""))] },
+    ] } }).populate({ path: "category", match: { user: user._id }, select: "name" }).sort({ year: 1, month: 1 }).lean(),
+    forecastBills(user._id, range.start, range.end, asOf),
+  ]);
   const billForecast = bills.rows.map((row) => ({ name: row.definition.name, category: row.definition.category,
     date: row.due, status: row.status, currency: row.currency, expectedMinor: row.expectedMinor,
     paidMinor: row.paidMinor, remainingMinor: row.remainingMinor }));

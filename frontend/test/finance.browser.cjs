@@ -422,8 +422,42 @@ async function capture(page, name) {
     await capture(page, "receipt-duplicate-mobile.png");
     await reviewDraft.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal((await seed("/transactions", "GET")).total, beforeDraft + 2);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const assistantDate = "2025-03-12";
+    for (const [currency, amount] of [["JPY", 4186], ["KWD", 12.345]]) {
+      await seed("/transactions", "POST", { type: "expense", category: category("Groceries"), currency,
+        amount, merchant: "Assistant fixture market", date: assistantDate + "T08:00:00Z" });
+    }
+    await page.goto(web + "/ai-insights");
+    const assistant = page.locator("section").filter({ has: page.getByRole("heading", { name: "Financial assistant", exact: true }) });
+    const thread = assistant.getByRole("log");
+    const sendQuestion = async (question) => {
+      await assistant.getByLabel("Question about your finances").fill(question);
+      await assistant.getByRole("button", { name: "Send question" }).click();
+    };
+    assert.equal(await assistant.getByLabel("Allow Gemini guidance for this session").isChecked(), false);
+    await sendQuestion("How much did I spend on " + assistantDate + "?");
+    await thread.getByText("12.345 KWD", { exact: false }).waitFor();
+    await thread.getByText("4,186 JPY", { exact: false }).waitFor();
+    await thread.getByRole("link", { name: "Recorded wallet statement" }).waitFor();
+    await capture(page, "grounded-assistant-desktop.png");
+    await sendQuestion("How much did I spend in dollars?");
+    await thread.getByText("Which currency should I use?", { exact: false }).waitFor();
+    assert.equal(await thread.locator(".assistant-turn").count(), 2);
+    await page.setViewportSize({ width: 395, height: 850 });
+    await assistant.getByLabel("Assistant currency").selectOption("JPY");
+    await sendQuestion("How much did I spend on " + assistantDate + "?");
+    const latest = thread.locator(".assistant-turn").last();
+    await latest.getByText("4,186 JPY", { exact: false }).waitFor();
+    assert.equal(await latest.getByText("12.345 KWD", { exact: false }).count(), 0);
+    const mobileLayout = await page.evaluate(() => ({ width: document.documentElement.scrollWidth,
+      overflowing: [...document.querySelectorAll("main *")].filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+        .slice(0, 10).map((element) => element.tagName + "." + (typeof element.className === "string" ? element.className : "")),
+    }));
+    assert.equal(mobileLayout.width, 395, JSON.stringify(mobileLayout.overflowing));
+    await capture(page, "grounded-assistant-mobile.png");
     assert.deepEqual(errors, []);
-    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile. Receipt OCR, description review, explicit confirmation and duplicate warnings passed.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile. Receipt OCR, description review, explicit confirmation and duplicate warnings passed. Grounded assistant answers, currency clarification and desktop/mobile sources passed.");
   } catch (error) {
     if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
     throw error;
