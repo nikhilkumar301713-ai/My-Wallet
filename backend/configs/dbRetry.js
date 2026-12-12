@@ -15,6 +15,18 @@ export function classifyDatabaseFailure(error) {
     if (!item || typeof item !== "object" || visited.has(item)) continue;
     visited.add(item);
     const { name, code, codeName } = item;
+    const message = typeof item.message === "string" ? item.message : "";
+    // Match only fixed diagnostic patterns, never print any part of the message.
+    if (/bad auth|authentication failed|authenticationfailure|auth failed/i.test(message)) findings.add("authentication");
+    if (/not authorized|unauthorized|permission denied/i.test(message)) findings.add("authorization");
+    if (/ip (?:address )?(?:is )?not (?:whitelisted|allowlisted)|ip access list/i.test(message)) findings.add("network-policy");
+    if (/querySrv|queryTxt|ENOTFOUND|EAI_AGAIN|ENODATA/i.test(message)) findings.add("dns");
+    if (/invalid (?:connection string|scheme|uri)|URI malformed|invalid URL/i.test(message)) findings.add("configuration");
+    if (/certificate verify|certificate has expired|TLS handshake|SSL handshake/i.test(message)) findings.add("tls");
+    if (/server selection timed out|server selection timeout/i.test(message)) findings.add("server-selection");
+    if (/ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|socket hang up|connection timed out/i.test(message)) findings.add("network");
+    if (code === 8000 || codeName === "AtlasError") findings.add("atlas-error");
+    if (name === "MongoServerError" || name === "MongoError") findings.add("driver-error");
     if (code === 18 || codeName === "AuthenticationFailed") findings.add("authentication");
     if (code === 13 || codeName === "Unauthorized") findings.add("authorization");
     if (dnsCodes.has(code)) findings.add("dns");
@@ -28,7 +40,7 @@ export function classifyDatabaseFailure(error) {
     }
     if (Array.isArray(item.errors)) queue.push(...item.errors.slice(0, 8));
   }
-  return ["authentication", "authorization", "configuration", "tls", "dns", "network", "server-selection"]
+  return ["authentication", "authorization", "configuration", "tls", "network-policy", "dns", "network", "server-selection", "atlas-error", "driver-error"]
     .find((category) => findings.has(category)) ?? "unknown";
 }
 
@@ -42,7 +54,7 @@ export async function connectWithRetry({
       return;
     } catch (error) {
       const category = classifyDatabaseFailure(error);
-      const retry = attempt < attempts && !["authentication", "authorization", "configuration", "tls"].includes(category);
+      const retry = attempt < attempts && !["authentication", "authorization", "configuration", "tls", "network-policy"].includes(category);
       logger.warn("MongoDB connection failed", { category, attempt, attempts, retry });
       await disconnect();
       if (!retry) throw error;
