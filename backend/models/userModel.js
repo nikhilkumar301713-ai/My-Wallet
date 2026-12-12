@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     profileImage: { type: String, default: "" },
     authProvider: { type: String, enum: ["local", "google"], default: "local" },
     googleId: { type: String },
+    timezone: { type: String, default: "Asia/Kolkata" },
     currency: { type: String, default: "USD" }, // preferred display currency
     statementPreferences: {
       enabled: { type: Boolean, default: true },

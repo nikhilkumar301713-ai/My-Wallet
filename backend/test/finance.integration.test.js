@@ -514,4 +514,73 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.equal((await update(own, "dismissed")).status, "dismissed");
     assert.deepEqual((await call("/spending-intelligence", own)).alerts, []);
   });
+
+  await t.test("receipt and text drafts require explicit confirmation and deduplicate within one account", async () => {
+    const { receiptImage } = await import("../scripts/fixtures/entryFixtures.js");
+    const { default: sharp } = await import("sharp");
+    const [owner, other] = await Promise.all([member("entry-owner"), member("entry-other")]);
+    const own = { token: owner.token };
+    const outside = { token: other.token };
+    const list = (token) => call("/transactions", { token });
+    const upload = async (bytes, token, expected) => {
+      const response = await fetch(base + "/entry-drafts/receipt", { method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" }, body: bytes });
+      const body = await response.json();
+      assert.equal(response.status, expected, JSON.stringify(body));
+      return body;
+    };
+    const newText = (options, text) => call("/entry-drafts/text", { ...options, method: "POST", body: { text } });
+    const confirm = (options, payload, expected = 201) =>
+      call("/entry-drafts/confirm", { ...options, method: "POST", body: payload }, expected);
+
+    await upload(Buffer.alloc(24), owner.token, 415);
+    await upload(Buffer.alloc(5 * 1024 * 1024 + 1), owner.token, 413);
+    const header = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(12)]);
+    await upload(header, owner.token, 422);
+    await upload(await sharp({ create: { width: 100, height: 100, channels: 3, background: "white" } }).png().toBuffer(), owner.token, 422);
+
+    const text = "Paid INR 350 for Uber on 2025-01-15 using my card.";
+    const draft = await newText(own, text);
+    assert.equal(draft.draft.amount, 350);
+    assert.equal(draft.draft.paymentMethod, "card");
+    assert.equal((await list(owner.token)).total, 0);
+    const body = { ...draft.draft, proof: draft.proof };
+    await confirm(own, body, 400);
+    await confirm(outside, { ...body, confirmed: true }, 400);
+    await call("/transactions", { token: draft.proof }, 401);
+    const added = await confirm(own, { ...body, confirmed: true });
+    assert.equal(added.transaction.amountMinor, 35000);
+    assert.equal(added.transaction.entrySource, "description");
+    assert.equal((await confirm(own, { ...body, confirmed: true }, 200)).transaction._id, added.transaction._id);
+    const similar = await newText(own, text);
+    assert.equal(similar.duplicate, "similar-purchase");
+    await confirm(own, { ...similar.draft, proof: similar.proof, confirmed: true }, 409);
+    const report = await call("/reports/statement?period=monthly&anchor=2025-01-15", own);
+    assert.equal(report.totals.find((row) => row.currency === "INR").expenseMinor, 35000);
+    await call("/budgets", { ...own, method: "POST", body: {
+      category: added.transaction.category._id, month: 1, year: 2025, limitAmount: 400,
+    } }, 201);
+    assert.equal((await call("/budgets?month=1&year=2025", own)).budgets[0].spent, 350);
+
+    const image = await receiptImage();
+    const [first, second] = await Promise.all([upload(image, owner.token, 200), upload(image, owner.token, 200)]);
+    assert.equal(first.draft.amount, 250);
+    assert.equal(first.tax, 11);
+    assert.equal(first.draft.merchant, "MARKET SQUARE");
+    assert.equal((await list(owner.token)).total, 1);
+    const responses = await Promise.all([first, second].map((scan) => request("/entry-drafts/confirm", {
+      ...own, method: "POST", body: { ...scan.draft, proof: scan.proof, confirmed: true },
+    })));
+    assert.deepEqual(responses.map(({ response }) => response.status).sort(), [201, 409]);
+    const recorded = responses.find(({ response }) => response.status === 201).data.transaction;
+    assert.equal(recorded.receiptFingerprint, undefined);
+    assert.equal((await list(owner.token)).total, 2);
+    const repeat = await upload(image, owner.token, 200);
+    assert.equal(repeat.duplicate, "same-image");
+    const parallelAccount = await upload(image, other.token, 200);
+    assert.equal(parallelAccount.duplicate, null);
+    await confirm(own, { ...repeat.draft, proof: repeat.proof, confirmed: true, allowDuplicate: true });
+    assert.equal((await list(owner.token)).total, 3);
+    assert.equal((await list(other.token)).total, 0);
+  });
 });

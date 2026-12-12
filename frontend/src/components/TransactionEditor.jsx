@@ -16,9 +16,10 @@ function localTime(value) {
   instant.setMinutes(instant.getMinutes() - instant.getTimezoneOffset());
   return instant.toISOString().slice(0, 16);
 }
-export default function TransactionEditor({ type, record, close, saved }) {
+export default function TransactionEditor({ type, record, extraction, close, saved }) {
   const preferred = useSelector((state) => state.user.currentUser?.currency) || "INR";
-  const [form, setForm] = useState(() => ({
+  const [form, setForm] = useState(() => extraction ? { ...extraction.draft, amount: extraction.draft.amount ?? "",
+    category: "", tags: "" } : ({
     type: record?.type || type || "expense", amount: record?.amount ?? "", currency: record?.currency || preferred,
     category: record?.category?._id || "", merchant: record?.merchant || "", note: record?.note || "",
     paymentMethod: record?.paymentMethod || "UPI", date: localTime(record?.date), tags: (record?.tags || []).join(", "),
@@ -26,16 +27,23 @@ export default function TransactionEditor({ type, record, close, saved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
-  const { categories, loading, error: categoryError } = useCategories(form.type);
+  const [confirmed, setConfirmed] = useState(false);
+  const [duplicate, setDuplicate] = useState(extraction?.duplicate || null);
+  const [allowDuplicate, setAllowDuplicate] = useState(false);
+  const { categories, loading, error: categoryError } = useCategories(form.type || "expense");
   const locked = record?.source === "notification" || Boolean(record?.billOccurrence);
-  const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+  const set = (name, value) => {
+    setForm((current) => ({ ...current, [name]: value }));
+    if (extraction) setConfirmed(false);
+  };
   useEffect(() => {
-    if (loading || form.category || form.type === "expense" || !categories.length) return;
+    if (extraction || loading || form.category || form.type === "expense" || !categories.length) return;
     const first = categories.find((item) => item.type === form.type);
     if (first) setForm((current) => current.category ? current : { ...current, category: first._id });
-  }, [categories, loading, form.category, form.type]);
+  }, [categories, extraction, loading, form.category, form.type]);
 
-  const suggest = !record && form.type === "expense" && Boolean(form.merchant.trim() || form.note.trim());
+  const suggest = !record && form.type === "expense" && Boolean(form.merchant.trim() || form.note.trim()) &&
+    (!extraction || Boolean(form.currency && form.amount));
   const previewInput = suggest ? JSON.stringify({ merchant: form.merchant, description: form.note,
     amount: Number(form.amount) || 0, currency: form.currency, method: form.paymentMethod }) : "";
   useEffect(() => {
@@ -57,30 +65,48 @@ export default function TransactionEditor({ type, record, close, saved }) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const body = { ...form, date: new Date(form.date).toISOString(),
+    const body = { ...form, date: extraction ? form.date : new Date(form.date).toISOString(),
       tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
       confirmCategory: record?.categoryReview === "pending",
       reviewedSuggestion: Boolean(latest?.suggestion) };
     try {
       if (record) await axios.put("/transactions/" + record._id, body);
+      else if (extraction) await axios.post("/entry-drafts/confirm", { ...body, proof: extraction.proof, confirmed, allowDuplicate });
       else await axios.post("/transactions", body);
       toast.success(record ? "Transaction updated" : "Transaction added");
       saved();
-    } catch (failure) { setError(errorMessage(failure)); }
+    } catch (failure) {
+      if (failure.response?.status === 409 && failure.response.data?.duplicate) {
+        setDuplicate(failure.response.data.duplicate);
+        setAllowDuplicate(false);
+      }
+      setError(errorMessage(failure));
+    }
     finally { setBusy(false); }
   }
   const Direction = form.type === "income" ? ArrowDownLeft : ArrowUpRight;
-  return <Modal title={record ? "Edit transaction" : "Quick add transaction"} onClose={close}>
+  return <Modal title={record ? "Edit transaction" : extraction ? "Review transaction draft" : "Quick add transaction"} onClose={close}>
     <form className="entry-form wallet-finance" onSubmit={submit}>
+      {extraction && <div>
+        <strong>{extraction.source === "receipt" ? "Extracted from your receipt" : "Extracted from your description"}</strong>
+        {extraction.warnings.length > 0 && <ul className="entry-warnings">{extraction.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+        <details><summary>Extracted values and sources</summary>
+          <dl className="entry-sources">{Object.entries(extraction.fields).map(([field, source]) =>
+            <div key={field}><dt>{field === "note" ? "Notes" : field === "paymentMethod" ? "Payment method" : field[0].toUpperCase() + field.slice(1)}</dt><dd>{source}</dd></div>)}</dl>
+          {extraction.tax != null && <p>Detected tax amount: {extraction.tax}. Review it against the receipt total.</p>}
+          {extraction.lineItems?.length > 0 && <ul className="entry-warnings">{extraction.lineItems.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+        </details>
+      </div>}
       {!locked && <Segments label="Transaction direction" value={form.type}
         items={[{ id: "expense", label: "Expense" }, { id: "income", label: "Income" }]}
-        onChange={(value) => setForm((current) => ({ ...current, type: value, category: "" }))} />}
+        onChange={(value) => { set("type", value); set("category", ""); }} />}
       <div className="entry-amount">
         <span><Direction size={21} /></span>
-        <label>Amount<input inputMode="decimal" type="number" min={10 ** -moneyDigits(form.currency)}
-          step={10 ** -moneyDigits(form.currency)} value={form.amount} required disabled={locked}
+        <label>Amount<input inputMode="decimal" type="number" min={10 ** -moneyDigits(form.currency || preferred)}
+          step={10 ** -moneyDigits(form.currency || preferred)} value={form.amount} required disabled={locked}
           onChange={(event) => set("amount", event.target.value)} placeholder="0.00" /></label>
-        <label>Currency<select value={form.currency} disabled={locked} onChange={(event) => set("currency", event.target.value)}>
+        <label>Currency<select value={form.currency} required disabled={locked} onChange={(event) => set("currency", event.target.value)}>
+          {extraction && <option value="">Choose currency</option>}
           {currencies.map((currency) => <option key={currency}>{currency}</option>)}
         </select></label>
       </div>
@@ -94,9 +120,10 @@ export default function TransactionEditor({ type, record, close, saved }) {
           {categories.filter((item) => item.type === form.type).map((item) =>
             <option key={item._id} value={item._id}>{item.name}</option>)}
         </select></label>
-        <label>Date and time (local)<input type="datetime-local" value={form.date} required onChange={(event) => set("date", event.target.value)} /></label>
-        <label>Payment method<select value={form.paymentMethod} onChange={(event) => set("paymentMethod", event.target.value)}>
-          {[...new Set([...methods, form.paymentMethod])].map((method) => <option key={method}>{method}</option>)}
+        <label>{extraction ? "Date and time (" + extraction.timezone + ")" : "Date and time (local)"}<input type="datetime-local" value={form.date} required onChange={(event) => set("date", event.target.value)} /></label>
+        <label>Payment method<select required={Boolean(extraction)} value={form.paymentMethod} onChange={(event) => set("paymentMethod", event.target.value)}>
+          {extraction && <option value="">Choose payment method</option>}
+          {[...new Set([...methods, form.paymentMethod])].filter(Boolean).map((method) => <option key={method}>{method}</option>)}
         </select></label>
         <label className="span-two">Tags<input value={form.tags} maxLength={300} placeholder="Comma-separated tags"
           onChange={(event) => set("tags", event.target.value)} /></label>
@@ -109,10 +136,18 @@ export default function TransactionEditor({ type, record, close, saved }) {
       {record?.categoryReview === "pending" && record.categorization && <p>
         {predictionLabel(record.categorization)} · {record.categorization.reason} Saving confirms your choice.
       </p>}
+      {duplicate && <label className="flex gap-2 items-start text-sm">
+        <input type="checkbox" checked={allowDuplicate} onChange={(event) => setAllowDuplicate(event.target.checked)} />
+        {duplicate === "same-image" ? "This image was already used. Save a separate purchase anyway." : "A similar purchase exists. Save a separate purchase anyway."}
+      </label>}
+      {extraction && <label className="flex gap-2 items-start text-sm">
+        <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+        I checked the amount, currency, date, and transaction details.
+      </label>}
       {(error || categoryError) && <p className="wallet-error" role="alert">{error || categoryError}</p>}
       <div className="wallet-actions form-footer">
         <button type="button" onClick={close}>Cancel</button>
-        <button className="wallet-primary" disabled={busy || loading || Boolean(categoryError)}>{busy ? "Saving…" : record ? "Save changes" : "Add " + form.type}</button>
+        <button className="wallet-primary" disabled={busy || loading || Boolean(categoryError) || (extraction && (!confirmed || !form.type || (duplicate && !allowDuplicate)))}>{busy ? "Saving…" : record ? "Save changes" : extraction ? "Confirm and save" : "Add " + form.type}</button>
       </div>
     </form>
   </Modal>;

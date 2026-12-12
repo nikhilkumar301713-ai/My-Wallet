@@ -25,6 +25,10 @@ const transactionSchema = new mongoose.Schema(
     paymentStatus: String,
     reference: String,
     ingestionKey: String,
+    entrySource: { type: String, enum: ["receipt", "description"] },
+    entryDraftId: { type: String, select: false },
+    receiptFingerprint: { type: String, select: false },
+    receiptFingerprintClaim: { type: String, select: false },
     widgetFingerprint: { type: String, select: false },
     initialEventId: String,
     categoryReview: { type: String, enum: ["pending", "confirmed", "ignored"] },
@@ -55,6 +59,15 @@ transactionSchema.index({ user: 1, "categoryCorrections.merchantKey": 1 }, {
 
 transactionSchema.index({ user: 1, ingestionKey: 1 }, {
   unique: true, partialFilterExpression: { ingestionKey: { $type: "string" } },
+});
+transactionSchema.index({ user: 1, entryDraftId: 1 }, {
+  unique: true, partialFilterExpression: { entryDraftId: { $type: "string" } },
+});
+transactionSchema.index({ user: 1, receiptFingerprintClaim: 1 }, {
+  unique: true, partialFilterExpression: { receiptFingerprintClaim: { $type: "string" } },
+});
+transactionSchema.index({ user: 1, receiptFingerprint: 1 }, {
+  partialFilterExpression: { receiptFingerprint: { $type: "string" } },
 });
 transactionSchema.index({ user: 1, billOccurrence: 1 });
 transactionSchema.index({ user: 1, autoBillSlot: 1 }, {

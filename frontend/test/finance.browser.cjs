@@ -373,8 +373,57 @@ async function capture(page, name) {
     await page.getByRole("group", { name: "Recorded and forecast expenses in INR" }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 395);
     await capture(page, "spending-forecast-mobile.png");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(web + "/transactions");
+    const beforeDraft = (await seed("/transactions", "GET")).total;
+    await page.getByRole("button", { name: "Describe expense" }).click();
+    await page.getByLabel("Description", { exact: true }).fill("Spent INR 512.35 on Browser Cafe today via card.");
+    await page.getByRole("button", { name: "Create draft" }).click();
+    let reviewDraft = page.getByRole("dialog", { name: "Review transaction draft" });
+    await reviewDraft.getByLabel("Merchant or name").waitFor();
+    assert.equal(await reviewDraft.getByLabel("Amount", { exact: true }).inputValue(), "512.35");
+    assert.equal(await reviewDraft.getByLabel("Merchant or name").inputValue(), "Browser Cafe");
+    assert.equal(await reviewDraft.getByLabel("Payment method").inputValue(), "card");
+    assert.equal((await seed("/transactions", "GET")).total, beforeDraft);
+    assert.equal(await reviewDraft.getByRole("button", { name: "Confirm and save" }).isEnabled(), false);
+    await reviewDraft.getByText("Extracted values and sources").click();
+    await capture(page, "description-entry-review-desktop.png");
+    await reviewDraft.getByLabel("I checked the amount, currency, date, and transaction details.").check();
+    await reviewDraft.getByRole("button", { name: "Confirm and save" }).click();
+    await reviewDraft.waitFor({ state: "hidden" });
+    assert.equal((await seed("/transactions", "GET")).total, beforeDraft + 1);
+
+    const { receiptImage, receipts } = await import("../../backend/scripts/fixtures/entryFixtures.js");
+    const file = { name: "synthetic-market.png", mimeType: "image/png", buffer: await receiptImage(receipts[0]) };
+    await page.getByRole("button", { name: "Scan receipt" }).click();
+    await page.getByLabel("Choose a receipt image").setInputFiles(file);
+    await capture(page, "receipt-upload-desktop.png");
+    await page.getByRole("button", { name: "Extract receipt" }).click();
+    reviewDraft = page.getByRole("dialog", { name: "Review transaction draft" });
+    await reviewDraft.getByLabel("Merchant or name").waitFor({ timeout: 22000 });
+    assert.equal(await reviewDraft.getByLabel("Merchant or name").inputValue(), "MARKET SQUARE");
+    assert.equal(await reviewDraft.getByLabel("Amount", { exact: true }).inputValue(), "250");
+    assert.equal((await seed("/transactions", "GET")).total, beforeDraft + 1);
+    await reviewDraft.getByText("Extracted values and sources").click();
+    await capture(page, "receipt-review-desktop.png");
+    await reviewDraft.getByLabel("I checked the amount, currency, date, and transaction details.").check();
+    await reviewDraft.getByRole("button", { name: "Confirm and save" }).click();
+    await reviewDraft.waitFor({ state: "hidden" });
+    assert.equal((await seed("/transactions", "GET")).total, beforeDraft + 2);
+
+    await page.setViewportSize({ width: 395, height: 850 });
+    await page.getByRole("button", { name: "Scan receipt" }).click();
+    await page.getByLabel("Choose a receipt image").setInputFiles(file);
+    await page.getByRole("button", { name: "Extract receipt" }).click();
+    await reviewDraft.getByText("This image was already used.", { exact: false }).waitFor({ timeout: 22000 });
+    await reviewDraft.getByLabel("I checked the amount, currency, date, and transaction details.").check();
+    assert.equal(await reviewDraft.getByRole("button", { name: "Confirm and save" }).isEnabled(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 395);
+    await capture(page, "receipt-duplicate-mobile.png");
+    await reviewDraft.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal((await seed("/transactions", "GET")).total, beforeDraft + 2);
     assert.deepEqual(errors, []);
-    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile. Receipt OCR, description review, explicit confirmation and duplicate warnings passed.");
   } catch (error) {
     if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
     throw error;

@@ -10,12 +10,14 @@ import { PageHeading, Panel } from "../components/Design.jsx";
 import { errorMessage } from "../utils/finance.js";
 
 const currencies = Intl.supportedValuesOf("currency");
+const timezones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 export default function Settings({ profile = false }) {
   const user = useSelector((state) => state.user.currentUser);
   const dark = useSelector((state) => state.theme.darkMode);
   const dispatch = useDispatch();
   const [name, setName] = useState(user?.name || "");
   const [currency, setCurrency] = useState(user?.currency || "USD");
+  const [timezone, setTimezone] = useState(user?.timezone || "Asia/Kolkata");
   const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "" });
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +34,7 @@ export default function Settings({ profile = false }) {
       description={profile ? "Manage your account name and preferred currency." : "Manage appearance and account security."} />
     {profile ? <Panel title="Account details" description={user?.email}>
       <form className="wallet-finance entry-form" onSubmit={(event) => update(event, async () => {
-        const { data } = await axios.put("/user/profile", { name, currency });
+        const { data } = await axios.put("/user/profile", { name, currency, timezone });
         dispatch(setUser(data.user));
       }, "Profile updated")}>
         <div className="entry-fields">
@@ -41,6 +43,9 @@ export default function Settings({ profile = false }) {
             {currencies.map((code) => <option key={code}>{code}</option>)}
           </select></label>
         </div>
+        <label>Transaction entry time zone<select value={timezone} onChange={(event) => setTimezone(event.target.value)}>
+          {[...new Set(["Asia/Kolkata", timezone, ...timezones])].map((zone) => <option key={zone}>{zone}</option>)}
+        </select></label>
         <div className="wallet-actions"><button className="wallet-primary" disabled={busy}>Save profile</button></div>
       </form>
     </Panel> : <>
