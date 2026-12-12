@@ -6,6 +6,7 @@ import dns from "dns";
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 import { pathToFileURL } from 'node:url';
 import express from "express";
+import spendingIntelligenceRoute from "./routes/spendingIntelligenceRoute.js";
 import mongoose from "mongoose";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -61,6 +62,7 @@ app.use("/api/goals", goalRoute);
 app.use("/api/reports", reportRoute);
 app.use("/api/ai", aiRoute);
 app.use("/api/categorization", categorizationRoute);
+app.use("/api/spending-intelligence", spendingIntelligenceRoute);
 
 app.use("/api/bills", billRoute);
 app.use("/api/payments", paymentRoute);

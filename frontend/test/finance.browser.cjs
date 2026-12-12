@@ -39,7 +39,8 @@ async function capture(page, name) {
     const category = (name) => categories.find((row) => row.name === name)._id;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", dateStyle: "short" }).format(new Date());
     const [year, month, date] = day.split("-").map(Number);
-    const at = (offset, monthOffset = 0) => new Date(Date.UTC(year, month - 1 + monthOffset, Math.max(1, date - offset), 7)).toISOString();
+    const at = (offset, monthOffset = 0) => new Date(Math.min(Date.now(),
+      Date.UTC(year, month - 1 + monthOffset, Math.max(1, date - offset), 7))).toISOString();
     const fixtures = [
       ["Studio salary", "Salary", 64000, 10, "income", -1],
       ["Last month’s essentials", "Bills & Utilities", 12950, 4, "expense", -1],
@@ -330,8 +331,49 @@ async function capture(page, name) {
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("dialog").getByRole("link", { name: "Help" }).click();
     await page.getByRole("heading", { name: "Help", exact: true }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const historicalDay = (offset) => new Date(Date.parse(day + "T00:00:00+05:30") - offset * 86400000).toISOString();
+    for (let index = 0; index < 12; index++) {
+      await seed("/transactions", "POST", { type: "expense", currency: "INR", category: category("Groceries"),
+        merchant: "Weekly Market", amount: 300 + index % 4 * 20, date: historicalDay(2 + index * 7) });
+    }
+    await seed("/transactions", "POST", { type: "expense", currency: "INR", category: category("Groceries"),
+      merchant: "Unusual Market Purchase", amount: 1400, date: historicalDay(0) });
+    await seed("/budgets", "POST", { category: category("Groceries"), month, year, limitAmount: 2500 });
+
+    await page.goto(web + "/analytics");
+    await page.getByRole("heading", { name: "Spending forecast" }).waitFor();
+    await page.getByRole("group", { name: "Recorded and forecast expenses in INR" }).waitFor();
+    await page.getByRole("table", { name: "Category projections" }).getByRole("rowheader", { name: "Groceries" }).waitFor();
+    await capture(page, "spending-forecast-desktop.png");
+
+    await page.goto(web + "/budgets");
+    const grocery = page.locator(".planning-card").filter({ has: page.getByRole("heading", { name: "Groceries", exact: true }) });
+    await grocery.getByText("Month-end outlook", { exact: true }).waitFor();
+    await grocery.getByText("Projected month-end spending", { exact: false }).waitFor();
+    await capture(page, "budget-outlook-desktop.png");
+
+    await page.goto(web + "/ai-insights");
+    const unusual = page.locator("section").filter({ has: page.getByRole("heading", { name: "Unusual spending" }) })
+      .getByRole("listitem").filter({ hasText: "Unusual Market Purchase" });
+    await unusual.getByText("Why this was flagged").click();
+    await unusual.getByText("This amount exceeded", { exact: false }).first().waitFor();
+    await unusual.scrollIntoViewIfNeeded();
+    await capture(page, "unusual-spending-desktop.png");
+    await unusual.getByRole("button", { name: "Mark as expected" }).click();
+    await unusual.waitFor({ state: "detached" });
+    await page.reload();
+    await page.getByRole("heading", { name: "Unusual spending" }).waitFor();
+    await page.getByText("No unusual expenses to review").or(page.getByRole("button", { name: "Dismiss", exact: true }).first()).first().waitFor();
+    assert.equal(await unusual.count(), 0);
+
+    await page.setViewportSize({ width: 395, height: 850 });
+    await page.goto(web + "/analytics");
+    await page.getByRole("group", { name: "Recorded and forecast expenses in INR" }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 395);
+    await capture(page, "spending-forecast-mobile.png");
     assert.deepEqual(errors, []);
-    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD.");
+    console.log("Passed dashboard, expense predictions and category corrections, transaction search/edit/delete/export, bills and archive history, pairing wizard, simulation, reports, theme switching, and mobile navigation. Cash flow reconciled across Dashboard, Analytics, Transactions and Reports. Currency transitions passed for INR, USD, EUR, JPY and KWD. Spending forecasts, budget outlooks and durable anomaly review passed on desktop and mobile.");
   } catch (error) {
     if (page) { console.error("Last URL", page.url(), "Browser errors", errors); await capture(page, "failure.png"); }
     throw error;

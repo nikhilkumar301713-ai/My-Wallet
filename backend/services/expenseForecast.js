@@ -1,7 +1,7 @@
 import Transaction from "../models/transactionModel.js";
 import { Bill } from "../models/billModel.js";
 import { forecastBills } from "./bills.js";
-import { DAY, dateKey, dateStart, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
+import { DAY, dateKey, dateStart, eligibleLedgerPayments, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
 
 const historyDays = 84;
 const horizon = 30;
@@ -11,8 +11,8 @@ export async function predictExpenses(user, today = dateKey(), asOf = new Date()
   const [scheduled, definitions, history] = await Promise.all([
     forecastBills(user, today, plusDays(today, horizon - 1), asOf),
     Bill.find({ user, archivedAt: null, recurrence: { $ne: "once" } }).select("merchantKey currency").lean(),
-    Transaction.find({ user, type: "expense", source: { $ne: "simulation" }, billOccurrence: null,
-      date: { $gte: dateStart(start), $lt: dateStart(today) } })
+    Transaction.find({ user, type: "expense", ...eligibleLedgerPayments(), billOccurrence: null,
+      date: { $gte: dateStart(start), $lt: dateStart(today), $lte: asOf } })
       .select("amount amountMinor currency date merchant note").lean(),
   ]);
   const known = new Set(definitions.filter((row) => row.merchantKey)
