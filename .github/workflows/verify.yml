@@ -80,6 +80,8 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
         working-directory: android
+        env:
+          WALLET_CENTRAL_ENDPOINT: canonical
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-test-apks
