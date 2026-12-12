@@ -5,7 +5,7 @@ import SpendingReview from "../models/spendingReviewModel.js";
 import Transaction from "../models/transactionModel.js";
 import { addMonths, billSchedule } from "./bills.js";
 import { budgetRisk, detectUnusual, modelLabels, project, selectModel } from "./spendingModels.js";
-import { DAY, dateKey, dateStart, eligibleLedgerPayments, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
+import { DAY, dateKey, dateStart, eligibleLedgerPayments, httpError, normalizeMerchant, plusDays, toMinor } from "../utils/ledger.js";
 
 const forecastDays = 30;
 const historyDays = 168;
@@ -193,22 +193,25 @@ export function buildSpendingProjections({ transactions, occurrences, definition
   return { today, lastMonthDay, projections, risks };
 }
 
-export async function spendingIntelligence(user, preferredCurrency, asOf = new Date()) {
+export async function spendingIntelligence(user, preferredCurrency, asOf = new Date(), { limit } = {}) {
   const today = dateKey(asOf);
   const monthStart = today.slice(0, 7) + "-01";
   const through = plusDays(today, forecastDays - 1);
   const lastMonthDay = plusDays(addMonths(monthStart, 1), -1);
   const end = through > lastMonthDay ? through : lastMonthDay;
+  const activity = Transaction.find({ user, type: "expense", ...eligibleLedgerPayments(),
+    date: { $gte: dateStart(plusDays(today, -historyDays)), $lt: dateStart(plusDays(end, 1)) } })
+    .select("date currency amount amountMinor merchant note category billOccurrence").sort({ date: 1, _id: 1 });
+  if (limit) activity.limit(limit + 1).maxTimeMS(5000);
   const [transactions, occurrences, definitions, categories, budgets] = await Promise.all([
-    Transaction.find({ user, type: "expense", ...eligibleLedgerPayments(),
-      date: { $gte: dateStart(plusDays(today, -historyDays)), $lt: dateStart(plusDays(end, 1)) } })
-      .select("date currency amount amountMinor merchant note category billOccurrence").sort({ date: 1, _id: 1 }).lean(),
+    activity.lean(),
     billSchedule(user, monthStart, end, { asOf }),
     Bill.find({ user, archivedAt: null, recurrence: { $ne: "once" } }).select("currency merchantKey expectedMinor createdAt").lean(),
     Category.find({ user, type: "expense" }).select("name").lean(),
     Budget.find({ user, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })
       .select("limitAmount currency category").lean(),
   ]);
+  if (limit && transactions.length > limit) throw httpError(422, "The assistant cannot forecast safely for this volume of records. Open Spending Forecast.");
   const result = buildSpendingProjections({ transactions, occurrences, definitions, categories, budgets, preferredCurrency, asOf });
   const names = new Map(categories.map((row) => [String(row._id), row.name]));
   const eligible = transactions.filter((row) => row.date <= asOf).map((row) => {

@@ -1,98 +1,60 @@
-import { getGeminiModel } from "../configs/gemini.js";
+import Category from "../models/categoryModel.js";
+import { answerWalletQuestion } from "../services/groundedAssistant.js";
+import { walletReaders } from "../services/assistantTools.js";
 import { predictExpenses } from "../services/expenseForecast.js";
 import { buildStatement, statementRange } from "../services/statements.js";
-import { completedLedger, dateKey, plusDays } from "../utils/ledger.js";
-import Transaction from "../models/transactionModel.js";
+import { CURRENCIES, dateKey, endpoint, httpError, plusDays } from "../utils/ledger.js";
 
-export const getAiInsights = async (req, res) => {
-  try {
-    const days = Number(req.body.days) || 30;
-    const now = new Date();
-    const since = new Date(now);
-    since.setDate(since.getDate() - days);
+const accounts = new Map();
+let active = 0;
 
-    const completed = completedLedger(now);
-    const transactions = await Transaction.find({
-      user: req.userId, ...completed, date: { ...completed.date, $gte: since },
-    }).populate("category");
-
-    const today = dateKey();
-    const { scheduled: upcomingBills, expenseForecast } = await predictExpenses(req.userId, today, now);
-    if (!req.body.allowExternalAI || !process.env.GEMINI_API_KEY) {
-      const range = statementRange({ period: "custom", start: plusDays(today, -29), end: today });
-      const statement = await buildStatement(req.user, range, now);
-      return res.json({ insights: statement.insights.join("\n"), upcomingBills, expenseForecast });
-    }
-    if (transactions.length === 0) {
-      return res.status(200).json({
-        insights: "Not enough transaction data yet. Add some transactions to get personalized insights.",
-      });
-    }
-
-    const summary = transactions.map((t) => ({
-      type: t.type,
-      amount: t.amount,
-      category: t.category?.name,
-      date: t.date.toISOString().split("T")[0],
-    }));
-
-    const prompt = `You are a friendly personal finance assistant. Analyze the following ${days}-day transaction history (JSON) and provide:
-1. A short summary of spending patterns (2-3 sentences)
-2. Top 3 spending categories and whether that seems reasonable
-3. One or two practical, specific tips to save money based on this data
-4. A short note on income vs expense trend
-
-Keep the whole response under 200 words, use plain conversational language, and format with short headers.
-
-Transaction data:
-${JSON.stringify(summary)}`;
-
-    const model = getGeminiModel();
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
-
-    res.status(200).json({ insights: text, upcomingBills, expenseForecast });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to generate AI insights.", error: error.message });
+function rateLimit(user) {
+  const now = Date.now();
+  if (accounts.size >= 4096) {
+    for (const [key, value] of accounts) if (value.until <= now) accounts.delete(key);
+    if (accounts.size >= 4096) throw httpError(503, "The assistant is busy. Try again shortly.");
   }
-};
+  const id = String(user);
+  const previous = accounts.get(id);
+  const window = previous?.until > now ? previous : { until: now + 60_000, count: 0 };
+  if (window.count >= 24) throw httpError(429, "Too many assistant requests. Try again in a minute.");
+  window.count++;
+  accounts.set(id, window);
+}
 
-export const askAi = async (req, res) => {
-  try {
-    const { question } = req.body;
-    if (!req.body.allowExternalAI) {
-      return res.status(400).json({ message: "Allow the external AI provider before sending transaction summaries." });
-    }
-    if (!question) return res.status(400).json({ message: "Question is required." });
+export const getAiInsights = endpoint(async (req, res) => {
+  rateLimit(req.userId);
+  const now = new Date();
+  const today = dateKey(now);
+  const range = statementRange({ period: "custom", start: plusDays(today, -29), end: today });
+  const [{ scheduled: upcomingBills, expenseForecast }, statement] = await Promise.all([
+    predictExpenses(req.userId, today, now), buildStatement(req.user, range, now),
+  ]);
+  res.set("Cache-Control", "no-store").json({ insights: statement.insights.join("\n"), upcomingBills, expenseForecast });
+});
 
-    const now = new Date();
-    const since = new Date(now);
-    since.setDate(since.getDate() - 90);
-    const completed = completedLedger(now);
-    const transactions = await Transaction.find({
-      user: req.userId, ...completed, date: { ...completed.date, $gte: since },
-    }).populate("category");
-
-    const summary = transactions.map((t) => ({
-      type: t.type,
-      amount: t.amount,
-      category: t.category?.name,
-      date: t.date.toISOString().split("T")[0],
-    }));
-
-    const prompt = `You are a personal finance assistant embedded in the MyWallet app. Answer the user's question using ONLY the transaction data provided below (last 90 days). Be concise and specific with numbers where relevant. If the data doesn't contain enough information to answer, say so.
-
-User question: "${question}"
-
-Transaction data:
-${JSON.stringify(summary)}`;
-
-    const model = getGeminiModel();
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
-
-    res.status(200).json({ answer: text });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to get AI answer.", error: error.message });
+export const askAi = endpoint(async (req, res) => {
+  const { question, currency, allowExternalAI } = req.body || {};
+  if (typeof question !== "string" || !question.trim() || question.length > 500 ||
+    (currency != null && !CURRENCIES.includes(currency)) ||
+    (allowExternalAI !== undefined && typeof allowExternalAI !== "boolean") ||
+    Object.keys(req.body || {}).some((key) => !["question", "currency", "allowExternalAI"].includes(key))) {
+    throw httpError(400, "Ask a question of up to 500 characters and choose a supported currency if needed.");
   }
-};
+  rateLimit(req.userId);
+  if (active >= 8) throw httpError(503, "The assistant is busy. Try again shortly.");
+  active++;
+  res.set("Cache-Control", "no-store");
+  try {
+    const categories = await Category.find({ user: req.userId, type: "expense" }).select("name").limit(501).maxTimeMS(5000).lean();
+    if (categories.length > 500) throw httpError(422, "The assistant cannot safely resolve this many categories.");
+    const ctx = { ...walletReaders, user: req.user, now: new Date(), categories };
+    res.json(await answerWalletQuestion(ctx, { question, currency, allowExternalAI }));
+  } catch (error) {
+    if ([400, 422].includes(error.status)) throw error;
+    console.error("Wallet assistant unavailable:", error.name);
+    throw httpError(503, "Wallet records could not be loaded. Try again shortly or open Reports.");
+  } finally {
+    active--;
+  }
+});
