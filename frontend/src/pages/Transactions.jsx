@@ -7,6 +7,7 @@ import useWalletData from "../customHooks/useWalletData.js";
 import api from "../utils/axiosInstance.js";
 import { downloadFile, errorMessage, formatMoney, indiaDay, supportedCurrencies, toMinor } from "../utils/finance.js";
 import { categoryIcon, displayDate, displayTime, prettyName, transactionTitle } from "../utils/presentation.js";
+import ExtractedEntry from "../components/ExtractedEntry.jsx";
 import { Empty, PageHeading, Panel, Status } from "../components/Design.jsx";
 import Modal from "../components/Modal.jsx";
 
@@ -56,6 +57,7 @@ function TransactionDetails({ row, close, edit }) {
 
 export default function Transactions() {
   const { openEntry, revision, invalidate, currency, preferredCurrency, setCurrency } = useOutletContext();
+  const [entryMode, setEntryMode] = useState(null);
   const [showAllCurrencies, setShowAllCurrencies] = useState(false);
   const [params, setParams] = useSearchParams();
   const search = params.get("q") || "";
@@ -103,8 +105,11 @@ export default function Transactions() {
   return <div className="wallet-finance">
     <PageHeading title="Transactions" description="Search, review and organize your recorded wallet activity."
       actions={<><button disabled={busy || result.loading || !validDates || total === 0} onClick={exportCsv}>
-        <Download size={16} /> Export CSV</button><button className="wallet-primary" onClick={() => openEntry("expense")}>
-        <Plus size={16} /> Add transaction</button></>} />
+        <Download size={16} /> Export CSV</button>
+        <button onClick={() => setEntryMode("receipt")}>Scan receipt</button>
+        <button onClick={() => setEntryMode("text")}>Describe expense</button>
+        <button className="wallet-primary" onClick={() => openEntry("expense")}>
+        <Plus size={16} /> Add manually</button></>} />
     <Panel className="transaction-filters">
       <div className="wallet-fields">
         <label className="filter-search">Search<input maxLength={100} type="search" value={search} placeholder="Merchant, category, reference, notes or tags"
@@ -183,6 +188,7 @@ export default function Transactions() {
         </div>
       </> : <Empty icon={Search} title="No transactions match">Try another filter or add a transaction.</Empty>}
     </Panel>
+    {entryMode && <ExtractedEntry mode={entryMode} close={() => setEntryMode(null)} saved={() => { setEntryMode(null); invalidate(); }} />}
     {detail && <TransactionDetails row={detail} close={() => setDetail(null)} edit={openEntry} />}
     {deletion && <Modal title="Delete transaction" onClose={() => setDeletion(null)}>
       <div className="wallet-finance"><p>Delete <strong>{transactionTitle(deletion)}</strong> from your recorded activity? This also updates wallet totals.</p>

@@ -299,3 +299,9 @@
 @media (max-width: 640px) {
   .spending-forecast-metrics { grid-template-columns: minmax(0, 1fr); }
 }
+
+.receipt-drop { border: 1px dashed var(--border); border-radius: 12px; padding: 1rem; display: grid; gap: .55rem; }
+.entry-warnings { list-style: disc; padding-inline-start: 1.2rem; margin-block: .5rem; font-size: .83rem; color: var(--muted); }
+.entry-sources { font-size: .8rem; }
+.entry-sources div { display: grid; grid-template-columns: minmax(6rem, 1fr) 2fr; gap: .5rem; margin-block: .25rem; }
+.entry-sources dd { color: var(--muted); }

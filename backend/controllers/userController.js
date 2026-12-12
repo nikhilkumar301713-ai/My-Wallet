@@ -2,15 +2,20 @@ import bcrypt from "bcryptjs";
 import User from "../models/userModel.js";
 import Category from "../models/categoryModel.js";
 import { uploadToCloudinary } from "../configs/cloudinary.js";
+import { validEntryZone } from "../services/entryParsing.js";
 import { CURRENCIES } from "../utils/ledger.js";
 
 export const updateProfile = async (req, res) => {
   try {
-    const { name, currency } = req.body;
+    const { name, currency, timezone } = req.body;
     const updates = {};
     if (name) updates.name = name;
     if (currency && !CURRENCIES.includes(currency)) return res.status(400).json({ message: "Invalid account currency." });
     if (currency) updates.currency = currency;
+    if (timezone !== undefined) {
+      if (!validEntryZone(timezone)) return res.status(400).json({ message: "Choose a valid time zone." });
+      updates.timezone = timezone;
+    }
 
     if (req.file) {
       const result = await uploadToCloudinary(req.file.path, "mywallet/profiles");

@@ -6,6 +6,7 @@ import dns from "dns";
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 import { pathToFileURL } from 'node:url';
 import express from "express";
+import entryDraftRoute from "./routes/entryDraftRoute.js";
 import spendingIntelligenceRoute from "./routes/spendingIntelligenceRoute.js";
 import mongoose from "mongoose";
 import cors from "cors";
@@ -57,6 +58,7 @@ app.get("/", (req, res) => {
 app.use("/api/auth", authRoute);
 app.use("/api/user", userRoute);
 app.use("/api/transactions", transactionRoute);
+app.use("/api/entry-drafts", entryDraftRoute);
 app.use("/api/budgets", budgetRoute);
 app.use("/api/goals", goalRoute);
 app.use("/api/reports", reportRoute);

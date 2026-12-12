@@ -37,7 +37,7 @@ jobs:
         env:
           VITE_API_URL: http://localhost:8304/api
       - run: npm audit --omit=dev --prefix backend && npm audit --omit=dev --prefix frontend
-      - name: Run browser regression and spending evaluation
+      - name: Run browser regressions and synthetic evaluations
         env:
           JWT_SECRET: browser-test-signing-only
           MONGODB_URL: mongodb://127.0.0.1:27017/wallet_browser_fixture
@@ -52,6 +52,7 @@ jobs:
           set -e
           mkdir -p spending-evidence
           node backend/scripts/evaluateSpending.js > spending-evidence/evaluation.json
+          node backend/scripts/evaluateEntry.js > spending-evidence/entry-evaluation.json
           npm --prefix backend start > spending-evidence/api.log 2>&1 &
           npm --prefix frontend run preview -- --host 127.0.0.1 --port 5184 --strictPort > spending-evidence/web.log 2>&1 &
           for url in http://localhost:8304/ "$WALLET_BROWSER_URL"; do
