@@ -15,6 +15,10 @@ test("nested driver errors are classified without addresses or credentials", () 
   assert.equal(classifyDatabaseFailure({ cause: { code: "CERT_HAS_EXPIRED" } }), "tls");
   assert.equal(classifyDatabaseFailure({ name: "MongoParseError" }), "configuration");
   assert.equal(classifyDatabaseFailure({ message: "private data" }), "unknown");
+  assert.equal(classifyDatabaseFailure({ message: "bad auth : authentication failed", code: 8000 }), "authentication");
+  assert.equal(classifyDatabaseFailure({ message: "your IP address is not whitelisted" }), "network-policy");
+  assert.equal(classifyDatabaseFailure({ message: "querySrv ENOTFOUND secret-host" }), "dns");
+  assert.equal(classifyDatabaseFailure({ code: 8000 }), "atlas-error");
 });
 
 test("startup retries a transient connection failure and logs only safe metadata", async () => {
