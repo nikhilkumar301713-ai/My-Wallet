@@ -1,21 +1,140 @@
 # My Wallet
 
-My Wallet tracks income, expenses, bills, budgets, and savings across a React web app and a Kotlin Android companion. It supports local categorization, receipt and description entry, spending forecasts, and a grounded assistant. The [production readiness guide](docs/PRODUCTION_READINESS.md) covers the release package, verification, and private staging.
+**AI-powered personal finance tracker · MERN web application + native Android companion**
 
-| Feature | What you can do |
+My Wallet brings expense tracking, budgeting, bill management and intelligent spending analysis into one workspace. It combines a responsive React dashboard, an Express API, a shared MongoDB ledger and a Kotlin Android companion for permission-based payment detection and offline expense entry.
+
+### [Live Website](https://my-wallet-demo-bgnk.onrender.com/) · [GitHub Repository](https://github.com/nikhilkumar301713-ai/My-Wallet) · [All Screenshots](docs/screenshots/phase-2/README.md)
+
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Android-Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Render-2496ED?logo=docker&logoColor=white)
+![ML](https://img.shields.io/badge/ML-TF--IDF%20%2B%20Logistic%20Regression-7559C8)
+
+> **Portfolio demo:** Hosted on Render's free web service with MongoDB Atlas. The first visit after inactivity may take about a minute while the server starts. Create a test account and use fictional financial records. This is a personal finance demonstration, not a bank or payment processor.
+
+![My Wallet dashboard showing cash flow, expenses and financial insights with synthetic data](docs/screenshots/phase-2/dashboard.webp)
+
+## What you can do
+
+| Feature | Highlights |
 | --- | --- |
-| Personalized categorization | Get local model suggestions for manually entered expenses and detected payments. Review uncertain categories and teach your account a merchant preference by correcting a category. See [model documentation](docs/ML_CATEGORIZATION.md) and [synthetic benchmarks](docs/ML_EVALUATION.md). |
-| Reports & statements | Choose a daily, weekly, monthly, quarterly, yearly, or custom range. Export PDF or CSV, print, and configure monthly statements with in-app notifications. |
-| Link payment apps | Pair the Kotlin Android companion, select payment apps, and review detected outgoing INR payments. The app can queue detections offline and retry without duplicating a previously imported event. The web simulator is labeled and has separate totals. |
-| Bills & reminders | Set one-time or recurring bills, use a due-date calendar, record partial payments, review suggested recurring charges and payment matches, and see upcoming costs in forecasts and budgets. |
-| Quick Add and offline sync | Add expenses and income from the Android widget, and sync saved drafts when connectivity returns. [Android Quick Add](docs/ANDROID_QUICK_ADD.md) |
-| OCR and text entry | Scan a receipt or describe an expense, then review and explicitly confirm the entry. [Receipt and text entry](docs/RECEIPT_AND_TEXT_ENTRY.md) |
-| Forecasts and anomalies | Review upcoming costs, budget outlooks, and anomalies based on completed wallet records. [Spending intelligence](docs/SPENDING_INTELLIGENCE.md) |
-| Grounded AI assistant | Ask questions that reference verified records within your account, with optional, consent-based provider selection. [Assistant architecture](docs/GROUNDED_AI_ASSISTANT.md) |
+| Dashboard & analytics | Track income, expenses, cash flow, spending by category and trends across selectable periods and currencies. |
+| Transactions | Add, edit, search, filter and categorize income and expenses; distinguish completed and scheduled entries. |
+| Budgets & savings goals | Set category budgets, monitor progress, track goals and review projected overspending. |
+| Smart bills & subscriptions | Manage recurring and one-time bills, reminders, partial payments, transaction matching and upcoming commitments. |
+| Reports & statements | Generate daily, weekly, monthly, quarterly, yearly or custom statements; export PDF/CSV, print and archive monthly reports. |
+| Link Payment Apps | Pair the Android companion and grant notification access to supported payment apps; review detected expenses and suggested categories. A labeled web simulator demonstrates the pipeline without real payments. |
+| Android Quick Add | Add income or expenses from a native home-screen widget; save encrypted offline drafts and synchronize with duplicate protection. |
+| Receipt & description entry | Extract transaction fields from receipt images or natural-language descriptions; review editable drafts before saving. |
+| AI insights | Personalized categorization, spending forecasts, unusual-spending alerts and a ledger-grounded financial assistant. |
+
+## AI and machine learning
+
+The core intelligence features run on the backend without requiring a paid model API.
+
+| Capability | Approach |
+| --- | --- |
+| Personalized categorization | TF-IDF text features and selective logistic regression; account-specific merchant preferences and low-confidence review. [Model design](docs/ML_CATEGORIZATION.md) |
+| Spending forecasts | Compare candidate time-series estimators using historical validation; project month-end, 7-day and 30-day spending separately from scheduled commitments. [Forecast design](docs/SPENDING_INTELLIGENCE.md) |
+| Anomaly detection | Category and merchant spending checks using median and median absolute deviation, plus unusual-frequency detection and user feedback. |
+| Receipt OCR | Server-side Tesseract.js and Sharp; extract editable fields without storing the original receipt image. [OCR and text entry](docs/RECEIPT_AND_TEXT_ENTRY.md) |
+| Grounded financial assistant | Read-only tool registry and account-scoped ledger queries; deterministic financial calculations with explicit dates and sources. Optional Gemini can select a predefined suggestion with consent. [Assistant design](docs/GROUNDED_AI_ASSISTANT.md) |
+
+### Evaluation highlights
+
+- **Expense classification:** 450 held-out synthetic test records. Selected logistic regression achieved 95.04% accuracy on the 80.67% of rows meeting its suggestion threshold. [Benchmark and confusion matrix](docs/ML_EVALUATION.md)
+- **Spending forecast:** Synthetic backtest WAPE decreased from 10.57% to 8.87% (7-day) and 7.63% to 5.94% (30-day). [Evaluation](docs/SPENDING_INTELLIGENCE.md)
+- **Grounded assistant:** 22 synthetic cases evaluated against expected tools, dates, currencies, totals and fallback outcomes. [Evaluation and limitations](docs/GROUNDED_AI_ASSISTANT.md)
+
+These are synthetic evaluations, not measured real-world accuracy or guaranteed financial predictions.
+
+## System architecture
+
+```mermaid
+flowchart LR
+    Web["React web client"] -->|"HTTPS / session cookie"| API
+    Android["Kotlin Android companion & widget"] -->|"HTTPS / scoped device key"| API
+    Android --> Queue["Encrypted local drafts & notification queue"]
+    Queue -->|"WorkManager retry"| API
+    subgraph Render["Render · single Docker service"]
+        API["Express API"]
+        API --> Intelligence["Local ML, forecasting, OCR & assistant"]
+        API --> Jobs["Reports & reminder worker"]
+    end
+    API --> DB[("MongoDB Atlas · account-scoped ledger")]
+    Jobs --> DB
+    Intelligence -. "Optional consent-based suggestion selection" .-> Gemini["Gemini"]
+```
+
+The Express API serves both the built React frontend and the application API from the same HTTPS origin. All supported entry methods use a common transaction ledger. Account-scoped queries, integer minor currency units, completion cutoffs and idempotent ingestion protect consistency across budgets, analytics, bills and reports.
+
+[Detailed architecture](ARCHITECTURE.md) · [API reference](API.md) · [Finance features](FINANCE_FEATURES.md)
+
+## Technology stack
+
+| Layer | Technologies |
+| --- | --- |
+| Frontend | React, Vite, Redux Toolkit, Tailwind CSS, React Router, Recharts, Axios |
+| Backend | Node.js, Express, Mongoose, JWT and cookie authentication |
+| Database | MongoDB / MongoDB Atlas |
+| Android | Kotlin, NotificationListenerService, Room, WorkManager, Android Keystore, App Widgets |
+| AI / ML | Python and scikit-learn for offline training; exported JSON model and Node.js inference; Tesseract.js, Sharp; optional Gemini |
+| Reports | PDFKit, CSV export |
+| Deployment & testing | Docker, Render, GitHub Actions, Node test runner, Playwright, Android unit and emulator tests |
+
+## Project structure
+
+```text
+My-Wallet/
+├── frontend/                 # React web interface
+│   ├── src/
+│   │   ├── components/       # Shared UI components
+│   │   └── pages/            # Dashboard, transactions and other views
+│   ├── test/                 # Browser regression tests
+│   └── package.json
+├── backend/                  # Express REST API and finance engine
+│   ├── configs/              # Database, authentication, runtime config
+│   ├── controllers/          # Request handling
+│   ├── middlewares/          # Authentication and HTTP security
+│   ├── models/               # Mongoose schemas
+│   ├── routes/               # API endpoints
+│   ├── services/             # Bills, statements and finance logic
+│   ├── scripts/              # Reproducible evaluations
+│   ├── utils/                # Ledger helpers
+│   ├── test/                 # Backend integration and unit tests
+│   ├── .env.example          # Local configuration template
+│   ├── .env.production.example
+│   └── index.js              # API entry point
+├── android/                  # Native Kotlin companion and widget
+│   └── app/
+├── ml/                       # Synthetic training data specification and scripts
+├── docs/                     # Feature guides, evaluations and screenshots
+├── tests/                    # Staging and performance checks
+├── .github/workflows/        # Automated CI verification
+├── Dockerfile                # Multi-stage web and API image
+├── ARCHITECTURE.md
+├── API.md
+├── DEVELOPMENT.md
+├── FINANCE_FEATURES.md
+└── README.md
+```
+
+## Explore the live demo
+
+1. Open the [live application](https://my-wallet-demo-bgnk.onrender.com/) and create a test account.
+2. Add sample income and an expense (for example, ₹350 for a restaurant purchase).
+3. Explore **Dashboard**, **Analytics**, **Budgets**, and **Bills & reminders**.
+4. Try **Scan receipt** or **Describe expense** in Transactions; review the extracted draft before saving.
+5. Open **AI insights** and ask a question such as “How much did I spend this month?”
+6. Generate a PDF or CSV from **Reports & statements**.
+7. Open **Link payment apps → Simulator** for a clearly labeled demonstration of automatic payment ingestion and category review.
+
+The native Android features require a separately installed and paired Android companion.
 
 ## Screenshots
-
-![Wallet dashboard with synthetic accounts and transactions](docs/screenshots/phase-2/dashboard.webp)
 
 These are browser screenshots captured with synthetic data. The [Phase 2 screenshot index](docs/screenshots/phase-2/README.md) contains all 17 redesigned web pages. The payment screenshot below shows a labeled simulation.
 
@@ -43,7 +162,7 @@ These are browser screenshots captured with synthetic data. The [Phase 2 screens
 ![Bill calendar, partial payment and upcoming expense forecast](docs/screenshots/bills.png)
 </details>
 
-## Run on Windows
+## Local development (Windows)
 
 1. Install [Git for Windows](https://git-scm.com/download/win), [Node.js](https://nodejs.org/en/download) (22 or newer), and [MongoDB Community Server](https://www.mongodb.com/docs/manual/tutorial/install-mongodb-on-windows/). In the MongoDB MSI installer, leave **Install MongoDB as a Service** selected. Compass is optional. Open a new PowerShell window after installing.
 2. Check the database service. It should show **Running**. If it shows **Stopped**, run `Start-Service MongoDB` in PowerShell opened as Administrator.
@@ -98,7 +217,7 @@ A linked scheduled payment remains visible in Transactions and reserves room on 
 
 ## Try personalized categorization
 
-1. Open **Transactions → Add transaction**. Enter an example expense of ₹350 for Zomato with the note `restaurant dinner meal delivery`. The editor previews a category suggestion and why it was chosen.
+1. Open **Transactions → Add manually**. Enter an example expense of ₹350 for Zomato with the note `restaurant dinner meal delivery`. The editor previews a category suggestion and why it was chosen.
 2. To teach your account a preference, select a different category and save. Try adding another synthetic expense for the same merchant. The editor shows **Your preference**.
 3. Open **AI insights** to review uncertain expenses, recent suggestions, category corrections, merchant preferences, and the model's held-out synthetic results.
 4. Use **Link payment apps → Simulator** to try payment reviews without affecting real totals or preferences.
@@ -111,7 +230,9 @@ Pair the companion, long-press a blank area of the Android home screen, open **W
 
 [Widget setup, offline sync, and testing](docs/ANDROID_QUICK_ADD.md)
 
-## Connect a physical Android phone
+<details>
+<summary><b>Physical Android setup and full device test checklist</b></summary>
+
 
 The easiest setup uses a USB data cable and **ADB**, the Android Debug Bridge. The laptop runs the web app, backend, and database. The phone runs a separate app. USB reverse forwarding sends the phone's `127.0.0.1:8000` traffic to port `8000` on the laptop, where the Express API is listening. The companion adds its own `/api` path. Keep the backend running and the cable connected. Production builds expect HTTPS. [Android device setup](https://developer.android.com/studio/run/device) · [ADB documentation](https://developer.android.com/tools/adb)
 
@@ -154,9 +275,42 @@ The easiest setup uses a USB data cable and **ADB**, the Android Debug Bridge. T
 4. **Bill reminders.** Create a one-time test bill on the web with a due date after today and `0` in **Reminder offsets (days)**. On the paired phone tap **Sync and refresh detection history** while the tunnel is connected. Once synced, disconnect the USB tunnel to test local delivery. The reminder is scheduled for **09:00 India Standard Time** on the due date. Check the phone notification and, after the server's next worker cycle, the web bell. This test bill is a local record and requires no payment.
 5. **Finish.** Restore the USB tunnel if you will keep testing. Use **Disconnect and clear local data** on the phone and revoke the device key in the web app when you are done. On a shared laptop, turn off USB debugging on your phone after testing.
 
+</details>
+
+## Engineering and verification
+
+- **Financial correctness:** All completed cash-flow views reconcile against the shared ledger; scheduled payments are accounted for only when eligible.
+- **Reliability:** Duplicate-safe device synchronization, transaction confirmation and bill reservation handling.
+- **Security:** Account-isolated records, scoped revocable device keys, encrypted Android queues, secure production cookies, bounded uploads and validated browser origins.
+- **Testing:** The production-readiness checkpoint passed 31 backend tests, frontend lint/build and browser workflows, Android build/lint and emulator regressions. See the [CI workflow](.github/workflows/verify.yml), [GitHub Actions](https://github.com/nikhilkumar301713-ai/My-Wallet/actions), and [verification guide](DEVELOPMENT.md).
+
+## Deployment
+
+The public portfolio demo runs a single Docker web service on Render with MongoDB Atlas. The free service may sleep after inactivity; scheduled server jobs can therefore be delayed. For configuration, health checks, backups and resource requirements, see the [deployment and production-readiness guide](docs/PRODUCTION_READINESS.md). Store secrets in environment variables or the deployment secret manager, never in Git.
+
 ## Known limitations
 
-- Android notification parsing is implemented for the Google Pay India, PhonePe, Paytm, and BHIM package IDs. Automated checks used synthetic inputs. Live formats, offline recovery, and alert timing still need a physical-device test.
-- Payment tracking depends on the notification Android delivers and your permission settings. Notifications may lack a merchant or UPI reference. Refunds and reversals appear in history when recognized and do not automatically adjust a previous expense. Web and iOS users can use manual entry and the web simulator.
-- Statements use personal wallet records. They carry no bank verification. PDF file sharing depends on browser support and falls back to a download. The server must be running for monthly jobs and web reminders. Android may delay an already scheduled local reminder under power restrictions.
-- Source and test commands live in [Development and verification](DEVELOPMENT.md). See [Finance features](FINANCE_FEATURES.md), [Architecture](ARCHITECTURE.md), and the [Finance API](API.md) for details.
+- The Android notification listener supports adapters for Google Pay India, PhonePe, Paytm and BHIM. Detection depends on notification content and the user's explicit permission; this is not a direct bank or payment-provider API integration. Real payment formats and alert delivery on a physical phone remain unverified.
+- Emulator tests verified Quick Add widget behavior, offline draft persistence across reboot, account isolation and duplicate-safe synchronization. Physical-device verification of these flows remains pending.
+- Web and iOS users can use manual expense entry and the labeled web simulator, not native Android notification capture.
+- OCR currently supports English receipts in JPEG, PNG and WebP; uncertain extraction requires manual review. Real-world ML and forecast accuracy are unmeasured. Live Gemini and optional service integrations remain unverified.
+- Statements are personal wallet records, not verified bank statements. Server jobs require an active backend; Android power restrictions can delay local reminders.
+- This is a résumé/portfolio demonstration, not a production banking service. Use fictional data during testing.
+
+## Further documentation
+
+| Document | Details |
+| --- | --- |
+| [Architecture](ARCHITECTURE.md) | Data flow, ledger consistency and component relationships |
+| [API reference](API.md) | Backend endpoints and API details |
+| [Finance features](FINANCE_FEATURES.md) | Reports, payment detection and recurring bills |
+| [Development and verification](DEVELOPMENT.md) | Implementation history and test commands |
+| [Android Quick Add](docs/ANDROID_QUICK_ADD.md) | Widget, offline queue and synchronization |
+| [Model evaluation](docs/ML_EVALUATION.md) | Dataset, comparisons and confusion matrix |
+| [Production readiness](docs/PRODUCTION_READINESS.md) | Security, deployment and operating limits |
+
+---
+
+**Author:** [Nikhil Kumar](https://github.com/nikhilkumar301713-ai)
+
+[Live demonstration](https://my-wallet-demo-bgnk.onrender.com/) · [Source repository](https://github.com/nikhilkumar301713-ai/My-Wallet)
