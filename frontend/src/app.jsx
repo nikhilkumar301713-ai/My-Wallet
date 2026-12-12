@@ -11,13 +11,13 @@ import SignUp from "./pages/SignUp.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 import Transactions from "./pages/Transactions.jsx";
-import Budgets from "./pages/Budgets.jsx";
 import Goals from "./pages/Goals.jsx";
 import './finance.css';
-import AIInsights from "./pages/AIInsights.jsx";
 import Settings from "./pages/Settings.jsx";
 import Help from "./pages/Help.jsx";
 
+const Budgets = lazy(() => import("./pages/Budgets.jsx"));
+const AIInsights = lazy(() => import("./pages/AIInsights.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Bills = lazy(() => import("./pages/Bills.jsx"));
 const PaymentApps = lazy(() => import("./pages/PaymentApps.jsx"));

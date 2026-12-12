@@ -1,8 +1,9 @@
 import { Pencil, Trash2, WalletCards } from "lucide-react";
+import { BudgetForecast } from "./SpendingIntelligence.jsx";
 import { Panel, Progress, Status } from "./Design.jsx";
 import { displayMoney } from "../utils/presentation.js";
 
-export default function BudgetCard({ budget, edit, remove }) {
+export default function BudgetCard({ budget, risk, edit, remove }) {
   const { category, limitAmount, spent, percentUsed, remaining, recommendedIncrease, upcomingCommitment, currency = "USD" } = budget;
   const status = remaining < 0 ? ["Over budget", "negative"] : remaining === 0 ? ["Limit reached", "warning"] :
     percentUsed >= 80 ? ["Near limit", "warning"] : ["On track", "positive"];
@@ -14,6 +15,7 @@ export default function BudgetCard({ budget, edit, remove }) {
       <div key={label}><dt>{label}</dt><dd className={amount < 0 ? "tone-negative" : ""}>{displayMoney(amount, currency)}</dd></div>)}</dl>
     <div className="planning-progress"><Progress value={percentUsed} label={"Budget used for " + (category?.name || "category")} tone={status[1]} />
       <small>{percentUsed}% used</small></div>
+    <BudgetForecast risk={risk} currency={currency} />
     {upcomingCommitment > 0 && <p>{displayMoney(upcomingCommitment, currency)} in upcoming utility bills.</p>}
     {recommendedIncrease > 0 && <p className="tone-warning">Additional reserve needed: {displayMoney(recommendedIncrease, currency)}</p>}
     <div className="wallet-actions">

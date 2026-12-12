@@ -470,4 +470,48 @@ test("authenticated finance workflows against MongoDB", { skip: !process.env.TES
     assert.equal(afterReport.transactions.filter((row) => row.id === first.transaction._id).length, 1);
     assert.deepEqual((await billSchedule(otherId, day, tomorrow, { asOf: later })).map((row) => row.paidMinor), [12500]);
   });
+
+  await t.test("spending intelligence respects the completed ledger and keeps alert feedback private", async () => {
+    const [owner, other] = await Promise.all([member("intelligence-owner"), member("intelligence-other")]);
+    const userId = owner.user._id;
+    const own = { token: owner.token };
+    const outside = { token: other.token };
+    const label = (await call("/user/categories", own)).categories.find((row) => row.name === "Groceries");
+    const now = new Date();
+    const day = dateKey(now);
+    const next = plusDays(day, 1);
+    const expense = { user: userId, category: label._id, type: "expense", source: "manual", currency: "INR", merchant: "Market fixture" };
+    const history = Array.from({ length: 12 }, (_, index) => ({
+      ...expense, amount: 100, amountMinor: 10000, date: dateStart(plusDays(day, -(index + 1) * 7)),
+    }));
+    const [alert] = await Transaction.insertMany([
+      { ...expense, amount: 750, amountMinor: 75000, date: now },
+      ...history,
+      { ...expense, amount: 2000, amountMinor: 200000, date: now, paymentStatus: "reversed" },
+      { ...expense, amount: 3000, amountMinor: 300000, date: now, paymentStatus: "failed" },
+      { ...expense, amount: 4000, amountMinor: 400000, date: now, source: "simulation" },
+      { ...expense, currency: "USD", amount: 12, amountMinor: 1200, date: dateStart(next) },
+      { ...expense, currency: "EUR", amount: 15, amountMinor: 1500, date: now },
+    ]);
+    await call("/budgets", { ...own, method: "POST", body: { category: label._id, month: +day.slice(5, 7),
+      year: +day.slice(0, 4), limitAmount: 500 } }, 201);
+    await call("/spending-intelligence", {}, 401);
+    const result = await call("/spending-intelligence", own);
+    assert.equal(result.alerts.filter((row) => row.id === String(alert._id)).length, 1);
+    assert.ok(result.alerts.every((row) => row.currency === "INR"));
+    assert.equal(result.risks[0].status, "exceeded");
+    assert.equal(result.projections.find((row) => row.currency === "USD").next7.scheduledMinor, 1200);
+    assert.equal(result.projections.find((row) => row.currency === "EUR").next7.scheduledMinor, 0);
+    assert.equal(result.projections.find((row) => row.currency === "EUR").month.actualMinor, 1500);
+    const expected = (await call("/reports/statement?period=monthly&anchor=" + day, own)).totals.find((row) => row.currency === "INR").expenseMinor;
+    assert.equal(result.projections.find((row) => row.currency === "INR").month.actualMinor, expected);
+    assert.deepEqual((await call("/spending-intelligence", outside)).projections, []);
+    const path = "/spending-intelligence/alerts/" + alert._id;
+    const update = (options, status, code = 200) => call(path, { ...options, method: "PUT", body: { status } }, code);
+    await update(outside, "dismissed", 404);
+    await update(own, "unknown", 400);
+    assert.equal((await update(own, "expected")).status, "expected");
+    assert.equal((await update(own, "dismissed")).status, "dismissed");
+    assert.deepEqual((await call("/spending-intelligence", own)).alerts, []);
+  });
 });

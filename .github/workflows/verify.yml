@@ -34,7 +34,37 @@ jobs:
           JWT_SECRET: ci-test-signing-only
       - run: npm run lint --prefix frontend
       - run: npm run build --prefix frontend
+        env:
+          VITE_API_URL: http://localhost:8304/api
       - run: npm audit --omit=dev --prefix backend && npm audit --omit=dev --prefix frontend
+      - name: Run browser regression and spending evaluation
+        env:
+          JWT_SECRET: browser-test-signing-only
+          MONGODB_URL: mongodb://127.0.0.1:27017/wallet_browser_fixture
+          FINANCE_WORKER: 'off'
+          PORT: 8304
+          FRONTEND_URL: http://localhost:5184
+          WALLET_API_URL: http://localhost:8304/api
+          WALLET_BROWSER_URL: http://localhost:5184
+          BROWSER_EXECUTABLE: /usr/bin/google-chrome
+          WALLET_SCREENSHOTS: ${{ github.workspace }}/spending-evidence/browser
+        run: |
+          set -e
+          mkdir -p spending-evidence
+          node backend/scripts/evaluateSpending.js > spending-evidence/evaluation.json
+          npm --prefix backend start > spending-evidence/api.log 2>&1 &
+          npm --prefix frontend run preview -- --host 127.0.0.1 --port 5184 --strictPort > spending-evidence/web.log 2>&1 &
+          for url in http://localhost:8304/ "$WALLET_BROWSER_URL"; do
+            curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent "$url" > /dev/null
+          done
+          npm --prefix frontend run test:browser
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: spending-intelligence-evidence
+          path: spending-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
 
   android:
     runs-on: ubuntu-24.04
@@ -50,6 +80,8 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
         working-directory: android
+        env:
+          WALLET_CENTRAL_ENDPOINT: canonical
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-test-apks

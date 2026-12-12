@@ -3,6 +3,7 @@ import { Link, useOutletContext } from "react-router-dom";
 import { ArrowDownLeft, ArrowUpRight, CalendarDays, Eye, EyeOff, List, PiggyBank, Plus, Sparkles } from "lucide-react";
 import useWalletData from "../customHooks/useWalletData.js";
 import { Empty, Metric, PageHeading, Panel, Progress, Status } from "../components/Design.jsx";
+import { SpendingForecast } from "../components/SpendingIntelligence.jsx";
 import { WalletDonut, WalletTrend } from "../components/WalletCharts.jsx";
 import { dashboardRange, offsetDays, percentChange, statementPath, trendBins } from "../utils/dashboardData.js";
 import { formatMoney, indiaDay, toMinor } from "../utils/finance.js";
@@ -25,10 +26,12 @@ export default function Dashboard({ analytics = false }) {
   const budgets = useWalletData(analytics ? null : "/budgets?month=" + Number(today.slice(5, 7)) + "&year=" + today.slice(0, 4), revision, 60_000);
   const bills = useWalletData(analytics ? null : "/bills?from=" + today + "&through=" + offsetDays(today, 30), revision, 60_000);
   const goals = useWalletData(analytics ? null : "/goals", revision, 60_000);
+  const intelligence = useWalletData(analytics ? "/spending-intelligence" : null, revision, 60_000);
   const codes = [...new Set([preferred, currency, ...(statement.data?.totals || []).map((item) => item.currency),
     ...(budgets.data?.budgets || []).map((item) => item.currency),
     ...(bills.data?.occurrences || []).map((item) => item.currency),
-    ...(goals.data?.goals || []).map((goal) => goal.currency || preferred)].filter(Boolean))];
+    ...(goals.data?.goals || []).map((goal) => goal.currency || preferred),
+    ...(intelligence.data?.projections || []).map((row) => row.currency)].filter(Boolean))];
   const allRows = statement.data?.transactions || [];
   const rows = allRows.filter((row) => row.currency === currency);
   const data = statement.data?.totals.find((item) => item.currency === currency) || zero;
@@ -68,6 +71,7 @@ export default function Dashboard({ analytics = false }) {
       {range && <p>{displayDate(range.start)} · {displayDate(range.end)}</p>}
     </div>
     {!range && <p className="wallet-error" role="alert">Choose a start date on or before the end date.</p>}
+    {analytics && <SpendingForecast result={intelligence} currency={currency} masked={masked} />}
     {statement.error && <p className="wallet-error" role="alert">{statement.error}</p>}
     {statement.loading && <p className="wallet-panel" role="status">Loading recorded activity…</p>}
     {statement.data && <>

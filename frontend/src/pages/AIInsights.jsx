@@ -1,15 +1,19 @@
 import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import toast from "react-hot-toast";
 import { Send } from "lucide-react";
 import axiosInstance from "../utils/axiosInstance.js";
 
-import { formatMoney } from "../utils/finance.js";
+import { SpendingAlerts, SpendingForecast } from "../components/SpendingIntelligence.jsx";
+import useWalletData from "../customHooks/useWalletData.js";
 import CategorizationInsights from "../components/CategorizationInsights.jsx";
 import { PageHeading } from "../components/Design.jsx";
 
 const AIInsights = () => {
   const [allowExternalAI, setAllowExternalAI] = useState(false);
-  const [forecast, setForecast] = useState([]);
+  const { currency, preferredCurrency, setCurrency, revision } = useOutletContext();
+  const intelligence = useWalletData("/spending-intelligence", revision, 60_000);
+  const currencies = [...new Set([preferredCurrency, currency, ...(intelligence.data?.projections || []).map((row) => row.currency)].filter(Boolean))];
   const [insights, setInsights] = useState("");
   const [loadingInsights, setLoadingInsights] = useState(false);
   const [question, setQuestion] = useState("");
@@ -21,7 +25,6 @@ const AIInsights = () => {
     try {
       const { data } = await axiosInstance.post("/ai/insights", { days: 30, allowExternalAI });
       setInsights(data.insights);
-      setForecast(data.expenseForecast || []);
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to generate insights");
     } finally {
@@ -48,13 +51,13 @@ const AIInsights = () => {
       <PageHeading title="AI insights" description="Review expense categorization, spending patterns and projected expenses." />
       <CategorizationInsights />
 
-      {forecast.length > 0 && <section className="wallet-finance wallet-panel">
-        <h2>30-day expense forecast</h2>
-        {forecast.map((row) => <p key={row.currency}>
-          {formatMoney(row.totalMinor, row.currency)} · {formatMoney(row.billsMinor, row.currency)} in scheduled bills
-          {row.variableMinor === null && " · More history is needed to forecast other expenses"}
-        </p>)}
-      </section>}
+      <div className="wallet-fields"><label>Intelligence currency
+        <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+          {currencies.map((unit) => <option key={unit}>{unit}</option>)}
+        </select>
+      </label></div>
+      <SpendingForecast result={intelligence} currency={currency} />
+      <SpendingAlerts result={intelligence} currency={currency} />
       <label className="flex gap-2 items-center text-sm">
         <input type="checkbox" checked={allowExternalAI} onChange={(e) => setAllowExternalAI(e.target.checked)} />
         Allow Gemini to process transaction amounts, dates and categories for this session

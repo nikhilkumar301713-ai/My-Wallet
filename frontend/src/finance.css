@@ -293,3 +293,9 @@
   .wallet-table tr, .metric-card { break-inside: avoid; }
   .wallet-table thead { display: table-header-group; }
 }
+
+.spending-forecast-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.spending-forecast-metrics .metric-value { font-size: clamp(1rem, 2.2vw, 1.55rem); }
+@media (max-width: 640px) {
+  .spending-forecast-metrics { grid-template-columns: minmax(0, 1fr); }
+}

@@ -25,6 +25,8 @@ export default function Budgets() {
   const rows = result.data?.budgets || [];
   const commitments = result.data?.upcomingBillReserves || [];
   const current = period === indiaDay().slice(0, 7);
+  const intelligence = useWalletData(current ? "/spending-intelligence" : null, revision, 60_000);
+  const outlooks = new Map((intelligence.data?.risks || []).map((risk) => [risk.budget, risk]));
   const title = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(period + "-01"));
   const currency = form?.currency || preferred;
   const totals = (property) => {
@@ -53,8 +55,9 @@ export default function Budgets() {
         commitments.map((entry) => formatMoney(entry.remainingMinor, entry.currency)).join(" · ") : formatMoney(0, preferred)}
         icon={CalendarDays} detail="Outstanding scheduled amounts" />
     </div>
+    {current && intelligence.error && <p role="status">{intelligence.error}</p>}
     {result.loading ? <p role="status">Loading budgets…</p> : rows.length ?
-      <div className="planning-grid">{rows.map((budget) => <BudgetCard key={budget._id} budget={budget}
+      <div className="planning-grid">{rows.map((budget) => <BudgetCard key={budget._id} budget={budget} risk={current && !intelligence.error ? outlooks.get(budget._id) : null}
         edit={() => setForm({ category: budget.category?._id || "", limitAmount: budget.limitAmount, currency: budget.currency, id: budget._id })}
         remove={() => setRemoval(budget)} />)}</div> :
       <Panel><Empty title="No category budgets set">Choose a category and its monthly spending limit.</Empty></Panel>}
